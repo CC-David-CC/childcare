@@ -19,7 +19,7 @@ const VIEWS = {
   attendance: () => import('../views/attendance.js'),
   kiosk: () => import('../views/kiosk.js'),
   activities: () => import('../views/activities.js'),
-  messages: () => import('../views/messages.js'),
+  ...(import.meta.env.PROD ? {} : {messages:()=>import('../views/messages.js')}),
   children: () => import('../views/children.js'),
   'child-form': () => import('../views/child-form.js'),
   child: () => import('../views/child.js'),
@@ -62,6 +62,7 @@ export function defineRoutes() {
   route('/settings/:section', 'settings');
 }
 
+let routesDefined=false;
 export function startViews(main) {
   let active = null; // { dispose, dirty, lives }
   let token = 0;
@@ -78,7 +79,7 @@ export function startViews(main) {
       if (l.colls === 'all' || l.colls.some((c) => changed.has(c))) l.draw();
     }
   });
-  app.store.subscribe((changed) => {
+  const unsubscribe=app.store.subscribe((changed) => {
     for (const c of changed) changedColls.add(c);
     flushLive();
   });
@@ -162,17 +163,18 @@ export function startViews(main) {
     }
   }
 
+  const controller=new AbortController();
   window.addEventListener('beforeunload', (e) => {
     if (active?.dirty?.() || app.store.pendingCount()) {
       e.preventDefault();
       e.returnValue = '';
     }
-  });
+  },{signal:controller.signal});
 
-  defineRoutes();
-  onRoute(show);
+  if(!routesDefined){defineRoutes();routesDefined=true;}
+  const unroute=onRoute(show);
   startRouter();
-  return { current: currentRoute };
+  return {current:currentRoute,dispose(){token++;active?.dispose?.();active=null;controller.abort();unsubscribe();unroute();}};
 }
 
 /** A container that redraws from renderFn on node.redraw(), keeping focus. */

@@ -30,7 +30,7 @@ const SECTIONS = [
 ];
 
 export function render(ctx) {
-  const visible = SECTIONS.filter((s) => (!s.manager || isManager()) && (!s.family || isFamily()) && !(isFamily() && s.id === 'access' && !app.team));
+  const visible = SECTIONS.filter((s) => (app.env!=="webos" || !["access","data"].includes(s.id)) && (!s.manager || isManager()) && (!s.family || isFamily()) && !(isFamily() && s.id === 'access' && !app.team));
   const section = visible.find((s) => s.id === ctx.params.section) || visible[0];
   const nav = h(
     'nav.settings-nav',
@@ -194,7 +194,7 @@ const SECTION_VIEWS = {
         title: 'Backup',
         body: h('div.stack', h('p', 'Download everything (children, families, staff, attendance, activity logs, messages, and billing) as a single file. Photos and documents are not included.'), h('div.row', h('button.btn', { type: 'button', onClick: exportBackup }, icon('download', 16), 'Download backup'), h('button.btn', { type: 'button', onClick: importBackup }, icon('upload', 16), 'Restore from backup'))),
       }),
-      app.store.all('students').length === 0 && !app.demo
+      !import.meta.env.PROD && app.store.all('students').length === 0 && !app.demo
         ? card({ title: 'Try it with sample data', body: h('div.stack', h('p', 'Fill your empty school with a sample center to explore. You can delete it later by restoring an empty backup.'), h('div.row', h('button.btn', { type: 'button', onClick: loadSample }, icon('sprout', 16), 'Load sample data'))) })
         : null,
     ];

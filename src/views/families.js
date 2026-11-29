@@ -49,7 +49,7 @@ export function render(ctx) {
           {
             id: 'app',
             label: 'Family app',
-            render: (g) => (isPickupOnly(g) ? h('span.subtle', '-') : g.memberUuid ? pill('Signed up', 'success') : isManager() ? h('button.btn.sm', { type: 'button', onClick: () => inviteGuardian(g) }, icon('send', 14), 'Invite') : pill('Not invited', 'plain')),
+            render: (g) => (isPickupOnly(g) ? h('span.subtle', '-') : g.memberUuid ? pill('Signed up', 'success') : isManager() && app.env!=='webos' ? h('button.btn.sm', { type: 'button', onClick: () => inviteGuardian(g) }, icon('send', 14), 'Invite') : pill('Not invited', 'plain')),
             sort: (g) => (g.memberUuid ? 0 : 1),
           },
         ],
@@ -134,7 +134,7 @@ export function openGuardianForm({ guardian = null, studentIds = [], relation = 
             'Remove',
           )
         : null,
-      guardian && !guardian.memberUuid && !guardian.pickupOnly && isManager() ? h('button.btn', { type: 'button', onClick: () => inviteGuardian(guardian) }, icon('send', 16), 'Invite to app') : null,
+      guardian && !guardian.memberUuid && !guardian.pickupOnly && isManager() && app.env!=='webos' ? h('button.btn', { type: 'button', onClick: () => inviteGuardian(guardian) }, icon('send', 16), 'Invite to app') : null,
       h('span.spacer'),
       h('button.btn', { type: 'button', onClick: () => close() }, 'Cancel'),
       h(

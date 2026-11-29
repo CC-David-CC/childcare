@@ -19,7 +19,6 @@ export function createActions() {
     { label: 'Add a family member', icon: 'user-plus', run: () => import('./families.js').then((m) => m.openGuardianForm()) },
     isManager() ? { label: 'Add staff', icon: 'id-card', run: () => import('./staff.js').then((m) => m.openStaffForm()) } : null,
     { label: 'Add an event', icon: 'calendar-plus', run: () => import('./calendar.js').then((m) => m.openEventForm()) },
-    { label: 'Post an announcement', icon: 'megaphone', run: () => import('./messages.js').then((m) => m.openAnnouncementForm()) },
     isManager() ? { label: 'New statement', icon: 'receipt', run: () => import('./billing.js').then((m) => m.openInvoiceForm()) } : null,
     isManager() ? { label: 'Record a payment', icon: 'wallet', run: () => import('./billing.js').then((m) => m.openPaymentForm()) } : null,
   ].filter(Boolean);

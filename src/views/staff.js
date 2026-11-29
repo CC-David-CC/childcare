@@ -40,7 +40,7 @@ export function render(ctx) {
           { id: 'today', label: 'Today', render: (m) => (statusOf(idx.get(m.id)) === 'in' ? pill(`In ${store.get('rooms', currentRoom(idx.get(m.id)))?.name || ''}`, 'success') : statusOf(idx.get(m.id)) === 'out' ? pill('Clocked out', 'neutral') : pill('Not in', 'plain')), sort: (m) => statusOf(idx.get(m.id)) },
           { id: 'certs', label: 'Certifications', render: (m) => certState(m) || h('span.subtle', 'None on file') },
           { id: 'phone', label: 'Phone', render: (m) => (m.phone ? h('a', { href: telHref(m.phone) }, m.phone) : h('span.subtle', '-')) },
-          { id: 'app', label: 'App access', render: (m) => (m.memberUuid ? pill('Signed up', 'success') : isManager() ? h('button.btn.sm', { type: 'button', onClick: () => inviteStaff(m) }, icon('send', 14), 'Invite') : pill('Not invited', 'plain')) },
+          { id: 'app', label: 'App access', render: (m) => (m.memberUuid ? pill('Signed up', 'success') : isManager() && app.env!=='webos' ? h('button.btn.sm', { type: 'button', onClick: () => inviteStaff(m) }, icon('send', 14), 'Invite') : pill('Not invited', 'plain')) },
         ],
         rows,
         sort,

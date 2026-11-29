@@ -123,6 +123,9 @@ export function createMemoryBackend(seed = {}) {
   const calls = [];
   return {
     kind: 'memory',
+    projectCollections() {
+      return Object.fromEntries([...data].map(([name,records])=>[name,structuredClone([...records.values()])]));
+    },
     calls,
     setFailing(v) {
       failing = v;

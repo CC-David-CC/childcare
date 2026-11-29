@@ -1,0 +1,8 @@
+{
+  "id": "childcare",
+  "name": "Childcare",
+  "entry": "index.mjs",
+  "extension": ".childcare",
+  "schema": "childcare/1",
+  "scopedStorage": true
+}

@@ -32,6 +32,7 @@ function ready() {
 
 /** Create an invitation and show the link. who: { role, guardianId?, staffId?, name, email? } */
 export async function invite({ role, guardianId, staffId, name, email }) {
+  if(app.env==='webos') throw Error('Family and staff invitations require a separate service.');
   if (!ready()) return;
   let res;
   try {

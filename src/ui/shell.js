@@ -56,11 +56,11 @@ const FAMILY_NAV = [
 
 export function navGroups() {
   if (isFamily()) return FAMILY_NAV;
-  return STAFF_NAV.map((g) => g.filter((n) => !n.manager || isManager()));
+  return STAFF_NAV.map(g=>g.filter(n=>(!n.manager || isManager()) && (app.env!=='webos' || n.id!=='messages')));
 }
 
 const allNav = () => navGroups().flat();
-const tabbarIds = () => (isFamily() ? ['home', 'messages', 'calendar', 'billing'] : ['home', 'attendance', 'activities', 'messages']);
+const tabbarIds = () => (isFamily() ? ['home', 'messages', 'calendar', 'billing'] : ['home', 'attendance', 'activities', app.env==='webos' ? 'children' : 'messages']);
 
 /** Which nav item a route belongs to. */
 function sectionFor(route) {
@@ -159,7 +159,7 @@ export function buildShell({ onSignIn } = {}) {
       h('span.kbd', '/'),
     ),
     h('div.spacer'),
-    syncEl,
+    app.env==='webos' ? null : syncEl,
     isFamily() ? null : h('button.icon-btn.show-mobile', { type: 'button', 'aria-label': 'Log or add', onClick: (e) => openCreateMenu(e.currentTarget) }, icon('plus', 20)),
     h(
       'button.icon-btn.desktop-only',
@@ -170,7 +170,7 @@ export function buildShell({ onSignIn } = {}) {
     accountBtn,
   );
 
-  accountBtn.addEventListener('click', () => openAccountMenu(accountBtn, onSignIn));
+  accountBtn.addEventListener('click', () => app.env==='webos' ? navigate('/settings/appearance') : openAccountMenu(accountBtn,onSignIn));
 
   // ---- Demo banner ----------------------------------------------------------
 
@@ -302,13 +302,13 @@ export function buildShell({ onSignIn } = {}) {
     accountBtn.replaceChildren(avatar(name, { color: '#55606e', img: app.avatarUrl }));
   }
 
-  onRoute(updateActive);
+  const unroute=onRoute(updateActive);
   updateActive(currentRoute());
   updateBrand();
   updateBadges();
   updateSync();
   updateAccount();
-  store.subscribe((changed) => {
+  const unsubscribe=store.subscribe((changed) => {
     if (changed.has('settings')) updateBrand();
     if (changed.has('sync')) updateSync();
     if (changed.has('rejected')) toast(store.state.error || 'A change could not be saved.', { type: 'error', duration: 8000 });
@@ -316,11 +316,12 @@ export function buildShell({ onSignIn } = {}) {
     else if (changed.size && !changed.has('sync')) updateSync();
   });
   // Re-derive date-based badges when the day rolls over.
-  setInterval(updateBadges, 5 * 60 * 1000);
+  const interval=setInterval(updateBadges, 5 * 60 * 1000);
 
-  installShortcuts({ toggleRail: () => setRail(railMode === 'expanded' ? 'collapsed' : 'expanded'), createBtn, allNav: ALL_NAV });
+  const controller=new AbortController();
+  installShortcuts({signal:controller.signal,toggleRail: () => setRail(railMode === 'expanded' ? 'collapsed' : 'expanded'), createBtn, allNav: ALL_NAV });
 
-  return { root, main, updateAccount };
+  return {root,main,updateAccount,dispose(){controller.abort();unroute();unsubscribe();clearInterval(interval);}};
 }
 
 // ---- Menus ----------------------------------------------------------------
@@ -507,7 +508,7 @@ export function showShortcuts() {
   });
 }
 
-function installShortcuts({ toggleRail, createBtn, allNav: ALL_NAV }) {
+function installShortcuts({toggleRail,createBtn,allNav:ALL_NAV,signal}) {
   let gPending = false;
   let gTimer;
   document.addEventListener('keydown', (e) => {
@@ -548,7 +549,7 @@ function installShortcuts({ toggleRail, createBtn, allNav: ALL_NAV }) {
       gPending = true;
       gTimer = setTimeout(() => (gPending = false), 1200);
     }
-  });
+  },{signal});
 }
 
 export { openPopover };

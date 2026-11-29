@@ -66,7 +66,7 @@ export function render(ctx) {
       }
       actions.push(h('button.btn.primary', { type: 'button', onClick: () => openLogActivity({ studentIds: [s.id] }) }, icon('plus', 16), 'Log activity'));
     }
-    actions.push(h('a.btn', { href: `#/messages/${s.id}` }, icon('message', 16), isFamily() ? 'Message teachers' : 'Message family'));
+    if(app.env!=='webos') actions.push(h('a.btn', { href: `#/messages/${s.id}` }, icon('message', 16), isFamily() ? 'Message teachers' : 'Message family'));
     if (!isFamily())
       actions.push(
         h(

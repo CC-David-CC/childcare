@@ -67,7 +67,7 @@ function safeName(name) {
 }
 
 async function writeBlob(path, blob) {
-  if (app.demo || typeof puter === 'undefined') memory.set(path, blob);
+  if (app.env==='webos' || app.demo || typeof puter === 'undefined') memory.set(path, blob);
   else if (app.team?.url) await uploadFile(app.team.url, path, blob);
   else await puter.fs.write(path, blob, { createMissingParents: true, overwrite: true });
 }
@@ -100,7 +100,7 @@ export async function saveFile(file, { area, owner }) {
   // What was just uploaded can be shown without downloading it again.
   remember(path, blob);
   if (thumb) remember(thumbPath, thumb);
-  return clean({ id, name, type, size: blob.size, path, thumb: thumbPath, w, h });
+  return clean({ id, name, type, size: blob.size, path, thumb: thumbPath, thumbSize:thumb?.size, w, h });
 }
 
 function clean(o) {
@@ -109,7 +109,7 @@ function clean(o) {
 
 function remember(path, blob) {
   if (!urlCache.has(path)) cacheUrl(path, URL.createObjectURL(blob));
-  blobCache.put(path, blob);
+  if(app.env!=='webos') blobCache.put(path, blob);
 }
 
 /** Keep an object URL, releasing the least recently used beyond the cap. */
@@ -137,11 +137,11 @@ export function fileUrl(att, { thumb = false, ref, id } = {}) {
   }
   if (inflight.has(path)) return inflight.get(path);
   const p = (async () => {
-    let blob = memory.get(path) || (await blobCache.get(path));
+    let blob = memory.get(path) || (app.env==='webos' ? null : await blobCache.get(path));
     if (!blob) {
-      if (app.demo || typeof puter === 'undefined') throw new Error('File not available');
+      if (app.env==='webos' || app.demo || typeof puter === 'undefined') throw new Error('File not available');
       blob = app.team?.url ? await downloadFile(app.team.url, path, { ref, id, type: att.type }) : await puter.fs.read(path);
-      blobCache.put(path, blob);
+      if(app.env!=='webos') blobCache.put(path, blob);
     }
     const type = path === att.thumb ? 'image/jpeg' : att.type;
     if (type && blob.type !== type) blob = new Blob([blob], { type });
@@ -160,8 +160,8 @@ export async function deleteFile(att) {
     const url = urlCache.get(path);
     if (url) URL.revokeObjectURL(url);
     urlCache.delete(path);
-    blobCache.del(path);
-    if (app.demo || typeof puter === 'undefined') continue;
+    if(app.env!=='webos') blobCache.del(path);
+    if (app.env==='webos' || app.demo || typeof puter === 'undefined') continue;
     if (app.team?.url) {
       await call(app.team.url, 'fileDelete', { path }).catch(() => {});
     } else {
@@ -282,3 +282,10 @@ const blobCache = (() => {
     },
   };
 })();
+
+export function replaceProjectFiles(files) {
+  for(const url of urlCache.values()) URL.revokeObjectURL(url);
+  urlCache.clear();inflight.clear();memory.clear();
+  for(const [path,blob] of files) memory.set(path,blob);
+}
+export function projectFile(path){return memory.get(path);}
