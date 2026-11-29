@@ -11,7 +11,7 @@ import { toast } from '../ui/toast.js';
 import { setQuery } from '../ui/router.js';
 import { app, myName, isManager } from '../app.js';
 import { personName, pluralize, matches, formatHours } from '../core/format.js';
-import { attendanceName, indexDay, statusOf, currentRoom, firstIn, lastOut, minutesPresent, checkIn, checkOut, moveRoom, markAbsent, clearAbsent, removeEvent, updateEvent, staffClockIn, staffClockOut, staffMoveRoom, nowHHMM, studentRecordId, staffRecordId } from '../core/attendance.js';
+import { attendanceName, indexDay, statusOf, currentRoom, firstIn, lastOut, minutesPresent, checkIn, checkOut, recordMissedCheckout, moveRoom, markAbsent, clearAbsent, removeEvent, updateEvent, staffClockIn, staffClockOut, staffMoveRoom, nowHHMM, studentRecordId, staffRecordId } from '../core/attendance.js';
 import { sortByName, sortRooms, pickupPeople, hasAllergy } from '../core/people.js';
 import { formatTime } from '../core/dates.js';
 import { childAvatar, staffAvatar, dayNav, attendancePill, roomDot } from './common.js';
@@ -115,7 +115,7 @@ export function render(ctx) {
           { role: 'region', 'aria-label': 'Selected children' },
           h('strong', `${selected.size} selected`),
           h('button.btn.sm', { type: 'button', onClick: () => bulkCheckIn([...selected]) }, icon('log-in', 15), 'Check in'),
-          h('button.btn.sm', { type: 'button', onClick: () => bulkCheckOut([...selected]) }, icon('log-out', 15), 'Check out'),
+          day === app.today() ? h('button.btn.sm', { type: 'button', onClick: () => bulkCheckOut([...selected]) }, icon('log-out', 15), 'Check out') : null,
           h('button.btn.sm', { type: 'button', onClick: () => import('./log.js').then((m) => m.openLogActivity({ studentIds: [...selected], day })) }, icon('notebook-pen', 15), 'Log activity'),
           h('span.spacer'),
           h('button.btn.sm.ghost', { type: 'button', onClick: () => (selected.clear(), body.redraw()) }, 'Clear'),
@@ -164,7 +164,7 @@ export function render(ctx) {
       actions.push(h('button.btn.checkin', { type: 'button', dataset: { key: `act-${s.id}` }, onClick: () => doCheckIn(s, roomId) }, icon('log-in', 16), 'Check in'));
       if (state === 'none') actions.push(h('button.btn.ghost.hide-mobile', { type: 'button', onClick: () => absentDialog(s, rec) }, 'Absent'));
     } else if (state === 'in') {
-      actions.push(h('button.btn.checkout', { type: 'button', dataset: { key: `act-${s.id}` }, onClick: () => checkOutDialog(s, rec) }, icon('log-out', 16), 'Check out'));
+      actions.push(h('button.btn.checkout', { type: 'button', dataset: { key: `act-${s.id}` }, onClick: () => checkOutDialog(s) }, icon('log-out', 16), day < app.today() ? 'Record missed checkout' : 'Check out'));
     } else if (state === 'out') {
       actions.push(h('button.btn.ghost', { type: 'button', dataset: { key: `act-${s.id}` }, onClick: () => doCheckIn(s, roomId) }, 'Check in again'));
     }
@@ -243,11 +243,12 @@ export function render(ctx) {
   }
 
   function bulkCheckOut(ids) {
+    if (day !== app.today()) return;
     const idx = indexDay(store.all(attendanceName(day))).students;
     let n = 0;
     for (const id of ids) {
       if (statusOf(idx.get(id)) !== 'in') continue;
-      checkOut(store, day, id, { at: day === app.today() ? nowHHMM() : '17:00', by: myName() });
+      checkOut(store, day, id, { at: nowHHMM(), by: myName() });
       n++;
     }
     selected.clear();
@@ -285,11 +286,15 @@ export function render(ctx) {
   }
 
   /** Check out, confirming who is picking up from the approved list. */
-  function checkOutDialog(s, rec) {
+  function checkOutDialog(s) {
+    const attendanceDay = day;
+    const historical = attendanceDay < app.today();
     const people = pickupPeople(store.all('guardians'), s.id);
     let person = '';
-    const time = textInput({ type: 'time', value: day === app.today() ? nowHHMM() : '17:00' });
+    const time = textInput({ type: 'time', value: historical ? '' : nowHHMM() });
     const other = textInput({ placeholder: 'Name of the person picking up' });
+    const reason = textarea({ rows: 2, placeholder: 'Why was the checkout recorded later?' });
+    const error = h('p.notice.warning', { role: 'alert', hidden: true });
     const choose = (name) => ((person = name), (other.value = ''), draw());
     // The options are updated in place, so the chosen one keeps focus; arrow
     // keys move between them as in any radio group.
@@ -329,14 +334,16 @@ export function render(ctx) {
       }
     });
     openDialog({
-      title: `Check out ${personName(s)}`,
+      title: historical ? `Record missed checkout for ${personName(s)}` : `Check out ${personName(s)}`,
       size: 'narrow',
       initialFocus: people.length ? '.pickup-option' : null,
       body: h(
         'div.stack',
         people.length ? h('div.field', h('span.field-label', 'Picked up by'), list) : h('p.notice.warning', icon('warning', 16), h('span', 'No approved pickups on file for this child.')),
         field(people.length ? 'Someone else' : 'Picked up by', other, { hint: people.length ? 'Check their ID: they are not on the approved list.' : 'Add approved pickups on the child\'s Family tab.' }),
-        field('Time', time),
+        field(historical ? 'Actual checkout time' : 'Time', time),
+        historical ? field('Correction reason', reason) : null,
+        error,
       ),
       footer: ({ close }) => [
         h('button.btn', { type: 'button', onClick: () => close() }, 'Cancel'),
@@ -346,12 +353,23 @@ export function render(ctx) {
             type: 'button',
             onClick: () => {
               const who = person || other.value.trim();
-              const rec = checkOut(store, day, s.id, { at: time.value || nowHHMM(), by: myName(), person: who, note: !person && who ? 'Not on the approved pickup list' : '' });
-              toast(`${personName(s)} checked out`, { action: { label: 'Undo', run: undoer(day, rec) } });
-              close();
+              const details = { at: time.value, by: myName(), person: who, note: !person && who ? 'Not on the approved pickup list' : '' };
+              try {
+                if (historical) {
+                  recordMissedCheckout(store, attendanceDay, s.id, { ...details, reason: reason.value });
+                  toast(`Missed checkout recorded for ${personName(s)}`);
+                } else {
+                  const rec = checkOut(store, attendanceDay, s.id, { ...details, at: time.value || nowHHMM() });
+                  toast(`${personName(s)} checked out`, { action: { label: 'Undo', run: undoer(attendanceDay, rec) } });
+                }
+                close();
+              } catch (failure) {
+                error.hidden = false;
+                error.textContent = failure.message;
+              }
             },
           },
-          'Check out',
+          historical ? 'Save checkout correction' : 'Check out',
         ),
       ],
     });
@@ -395,7 +413,7 @@ export function render(ctx) {
             'div.event-row',
             h('span.event-type', label),
             t,
-            h('span.subtle.small.grow', [e.roomId && store.get('rooms', e.roomId)?.name, e.person].filter(Boolean).join(' · ')),
+            h('span.subtle.small.grow', [e.roomId && store.get('rooms', e.roomId)?.name, e.person, e.correction?.reason].filter(Boolean).join(' · ')),
             h(
               'button.icon-btn',
               {

@@ -95,6 +95,30 @@ export function checkOut(store, day, studentId, { at = nowHHMM(), by = '', perso
   });
 }
 
+/** Close an unfinished historical visit and keep the audit details with its pickup. */
+export function recordMissedCheckout(store, day, studentId, {
+  at, by = '', person = '', note = '', reason = '', recordedAt = new Date().toISOString(),
+} = {}) {
+  const id = studentRecordId(studentId);
+  const name = attendanceName(day);
+  const record = store.get(name, id);
+  if (statusOf(record) !== 'in') throw new Error('There is no open check-in to correct.');
+  if (typeof at !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) {
+    throw new Error('Enter the actual checkout time.');
+  }
+  if (record.events.some((event) => at < event.at)) throw new Error('Checkout cannot be earlier than another attendance event.');
+  if (typeof person !== 'string' || !person.trim()) throw new Error('Record who picked up the child.');
+  if (typeof reason !== 'string' || !reason.trim()) throw new Error('Enter a reason for the correction.');
+
+  const next = structuredClone(record);
+  next.events.push(clean({
+    type: 'out', at, by, person: person.trim(), note,
+    roomId: currentRoom(next) || next.roomId,
+    correction: { recordedAt, reason: reason.trim() },
+  }));
+  return store.put(name, next);
+}
+
 export function moveRoom(store, day, studentId, roomId, { at = nowHHMM(), by = '' } = {}) {
   return upsert(store, day, studentRecordId(studentId), { kind: 'student', studentId }, (r) => {
     r.roomId = roomId;

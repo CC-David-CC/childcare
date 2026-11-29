@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createStore } from '../src/core/store.js';
 import { createMemoryBackend } from '../src/core/backend.js';
-import { attendanceName, checkIn, checkOut, moveRoom, markAbsent, statusOf, currentRoom, minutesPresent, roomRatios, removeEvent, updateEvent, staffClockIn, daySummary, indexDay } from '../src/core/attendance.js';
+import { attendanceName, checkIn, checkOut, recordMissedCheckout, moveRoom, markAbsent, statusOf, currentRoom, minutesPresent, roomRatios, removeEvent, updateEvent, staffClockIn, daySummary, indexDay } from '../src/core/attendance.js';
 
 const DAY = '2026-10-12';
 async function store() {
@@ -12,6 +12,25 @@ async function store() {
 const rec = (s, id) => s.get(attendanceName(DAY), `s-${id}`);
 
 describe('attendance', () => {
+  it('closes a missed checkout with its actual time, pickup, and correction provenance', async () => {
+    const s = await store();
+    checkIn(s, DAY, 'k1', { roomId: 'r1', at: '08:00', person: 'Drop-off fixture' });
+    moveRoom(s, DAY, 'k1', 'r2', { at: '11:30' });
+    const visit = rec(s, 'k1');
+    const details = { at: '16:30', person: 'Pickup fixture', reason: 'Signed paper log verified',
+      by: 'Fixture operator', recordedAt: '2026-10-13T18:00:00Z' };
+    expect(() => recordMissedCheckout(s, DAY, 'k1', { ...details, at: '11:00' })).toThrow(/earlier/);
+    expect(() => recordMissedCheckout(s, DAY, 'k1', { ...details, person: '' })).toThrow(/picked up/);
+    expect(() => recordMissedCheckout(s, DAY, 'k1', { ...details, reason: '' })).toThrow(/reason/);
+    expect(rec(s, 'k1')).toEqual(visit);
+    const corrected = recordMissedCheckout(s, DAY, 'k1', details);
+    expect(corrected.events.slice(0, -1)).toEqual(visit.events);
+    expect(corrected.events.at(-1)).toEqual({ type: 'out', at: details.at, by: details.by, person: details.person,
+      roomId: 'r2', correction: { reason: details.reason, recordedAt: details.recordedAt } });
+    expect(minutesPresent(corrected)).toBe(510);
+    expect(() => recordMissedCheckout(s, DAY, 'k1', details)).toThrow(/no open check-in/);
+  });
+
   it('tracks a day from check-in through a room move to check-out', async () => {
     const s = await store();
     checkIn(s, DAY, 'k1', { roomId: 'r1', at: '08:00', person: 'Mom' });
