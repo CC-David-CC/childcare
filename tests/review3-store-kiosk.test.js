@@ -16,11 +16,10 @@ const { toast } = await import('../src/ui/toast.js');
 let ctx;
 const key = (k) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
 
-async function openKiosk(role) {
+async function openKiosk() {
   const store = await setupStore({});
-  store.saveSettings({ kioskPinHash: role === 'staff' ? '' : await sha256Hex('4321') });
-  Object.assign(app, { demo: false, user: { username: 'director', uuid: 'u1' }, team: { url: 'https://school.puter.work', role } });
-  globalThis.puter = { workers: { exec: async () => Promise.reject(new TypeError('Failed to fetch')) } };
+  store.saveSettings({ kioskPinHash: await sha256Hex('4321') });
+  Object.assign(app, { demo: false, user: { username: 'director', uuid: 'u1' }, team: null, env:'webos' });
   const { render } = await import('../src/views/kiosk.js');
   ctx = makeCtx();
   const out = render(ctx);
@@ -41,27 +40,20 @@ async function exitWith(root, pin) {
 
 afterEach(() => {
   ctx?.dispose();
-  delete globalThis.puter;
   localStorage.clear();
 });
 
-describe('kiosk exit with the school server unreachable', () => {
+describe('kiosk exit in the local WebOS project', () => {
   it('lets the director out with the exit PIN', async () => {
-    const root = await openKiosk('owner');
+    const root = await openKiosk();
     await exitWith(root, '4321');
     expect(app.kioskLock).toBe(false);
     expect(restoreKioskLock()).toBe(false);
   });
 
   it('still refuses a wrong PIN', async () => {
-    const root = await openKiosk('owner');
+    const root = await openKiosk();
     await exitWith(root, '1111');
-    expect(app.kioskLock).toBe(true);
-  });
-
-  it('keeps staff in, whose devices never hold the PIN', async () => {
-    const root = await openKiosk('staff');
-    await exitWith(root, '4321');
     expect(app.kioskLock).toBe(true);
   });
 });

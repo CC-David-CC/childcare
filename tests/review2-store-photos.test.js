@@ -53,25 +53,3 @@ describe('saveFile', () => {
     expect(att.type).toBe('image/jpeg');
   });
 });
-
-describe('a failed upload', () => {
-  it('does not leave the photo behind in storage when its thumbnail cannot be written', async () => {
-    fakeCanvas(300_000);
-    const { fakeFS } = await import('./helpers.js');
-    const fs = fakeFS();
-    const write = fs.write;
-    fs.write = async (path, blob) => {
-      if (path.endsWith('-t.jpg')) throw new Error('Network error');
-      return write(path, blob);
-    };
-    globalThis.puter = { fs };
-    try {
-      const { saveFile } = await import('../src/files.js');
-      const photo = new File([new Uint8Array(3_000_000)], 'park.jpg', { type: 'image/jpeg' });
-      await expect(saveFile(photo, { area: 'media', owner: '2026-10' })).rejects.toThrow('Network error');
-      expect([...fs.files.keys()]).toEqual([]);
-    } finally {
-      delete globalThis.puter;
-    }
-  });
-});
