@@ -68,7 +68,7 @@ function sectionFor(route) {
   return allNav().find((n) => n.id === id)?.id || (first === 'settings' ? 'settings' : 'home');
 }
 
-export function buildShell() {
+export function buildShell({ centerTools } = {}) {
   const store = app.store;
   let railMode = 'expanded';
   try {
@@ -188,7 +188,7 @@ export function buildShell() {
     { dataset: { rail: railMode } },
     h('a.skip-link', { href: '#main', onClick: (e) => (e.preventDefault(), main.focus()) }, 'Skip to content'),
     rail,
-    h('div.main-col', topbar, main),
+    h('div.main-col', topbar, centerTools, main),
     tabbar,
   );
 

@@ -826,3 +826,27 @@
     display: none;
   }
 }
+
+.center-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.center-toolbar .select { width: auto; max-width: 100%; }
+.center-field { display: grid; min-width: 0; gap: 4px; }
+.center-report-table { overflow-x: auto; }
+.center-report-table th, .center-report-table td {
+  padding: 8px;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border);
+}
+.center-report-table th { text-align: left; }
+body.kiosk-mode .center-toolbar { display: none; }
+
+@media print {
+  .center-toolbar { display: none; }
+}

@@ -11,7 +11,7 @@ import { toast } from '../ui/toast.js';
 import { app } from '../app.js';
 import { firstName, pluralize } from '../core/format.js';
 import { ACTIVITY_TYPES, activityName, sortActivities, openNaps, updateActivity } from '../core/activities.js';
-import { attendanceName, indexDay, statusOf, currentRoom, nowHHMM } from '../core/attendance.js';
+import { attendanceName, indexDay, statusOf, currentRoom } from '../core/attendance.js';
 import { sortByName, sortRooms } from '../core/people.js';
 import { formatTime } from '../core/dates.js';
 import { childAvatar, typeTile, activityCard, dayNav, remember } from './common.js';
@@ -196,7 +196,7 @@ export function render(ctx) {
                   {
                     type: 'button',
                     onClick: () => {
-                      const at = day === app.today() ? nowHHMM() : '15:00';
+                      const at = day === app.today() ? app.nowHHMM() : '15:00';
                       // A nap that started later (a typed start, or a past day) ends at its start.
                       for (const n of naps) updateActivity(store, n, { details: { end: n.details.start > at ? n.details.start : at } });
                       toast(`Ended ${pluralize(naps.length, 'nap')} at ${formatTime(at)}`);

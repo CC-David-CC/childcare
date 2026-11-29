@@ -13,13 +13,13 @@ import { navigate, setQuery } from '../ui/router.js';
 import { app, isFamily, isManager, myName, myStudents } from '../app.js';
 import { personName, firstName, pluralize, formatHours, telHref } from '../core/format.js';
 import { statusMeta, guardiansOf, immunizationSummary, VACCINES, hasAllergy } from '../core/people.js';
-import { attendanceName, indexDay, statusOf, currentRoom, firstIn, lastOut, minutesPresent, checkIn, checkOut, markAbsent, clearAbsent, nowHHMM, studentRecordId } from '../core/attendance.js';
+import { attendanceName, indexDay, statusOf, currentRoom, firstIn, lastOut, minutesPresent, checkIn, checkOut, markAbsent, clearAbsent, studentRecordId } from '../core/attendance.js';
 import { activityName, sortActivities, dailyReport, describe, durationLabel, ACTIVITY_TYPES } from '../core/activities.js';
 import { account, STATUS_META } from '../core/billing.js';
 import { ageLabel, formatDate, formatTime, addDays, addMonths, startOfMonth, endOfMonth, daysInRange, monthLabel } from '../core/dates.js';
 import { monthMetaKey } from '../core/keys.js';
 import { PAYMENT_METHODS } from '../core/settings.js';
-import { saveFile, deleteFile, formatBytes } from '../files.js';
+import { currentProjectFiles, saveFile, deleteFile, formatBytes } from '../files.js';
 import { childAvatar, guardianAvatar, activityCard, attendancePill, roomDot, dayNav, money, mediaGrid, openAttachment } from './common.js';
 import { openLogActivity } from './log.js';
 
@@ -62,7 +62,7 @@ export function render(ctx) {
     if (!isFamily()) {
       if (s.status === 'active') {
         if (state === 'in') actions.push(h('button.btn', { type: 'button', onClick: toggle(() => quickCheckOut(s)) }, icon('log-out', 16), 'Check out'));
-        else actions.push(h('button.btn', { type: 'button', onClick: toggle(() => (checkIn(store, today, s.id, { roomId: s.roomId, by: myName() }), toast(`${personName(s)} checked in`))) }, icon('log-in', 16), 'Check in'));
+        else actions.push(h('button.btn', { type: 'button', onClick: toggle(() => (checkIn(store, today, s.id, { roomId: s.roomId, at: app.nowHHMM(), by: myName() }), toast(`${personName(s)} checked in`))) }, icon('log-in', 16), 'Check in'));
       }
       actions.push(h('button.btn.primary', { type: 'button', onClick: () => openLogActivity({ studentIds: [s.id] }) }, icon('plus', 16), 'Log activity'));
     }
@@ -83,7 +83,7 @@ export function render(ctx) {
                 s.status !== 'active' ? { label: 'Enroll', icon: 'user-check', run: () => store.patch('students', s.id, { status: 'active', startDate: s.startDate || today }) } : null,
                 s.status === 'active' ? { label: 'Mark as graduated', icon: 'graduation', run: () => store.patch('students', s.id, { status: 'graduated', endDate: today }) } : null,
                 s.status === 'active' ? { label: 'Mark as inactive', icon: 'archive', run: () => store.patch('students', s.id, { status: 'inactive', endDate: today }) } : null,
-                isManager() ? { label: 'Delete child', icon: 'trash', danger: true, run: () => deleteChild(s) } : null,
+                isManager() && app.env !== 'webos' ? { label: 'Delete child', icon: 'trash', danger: true, run: () => deleteChild(s) } : null,
               ]),
           },
           icon('more'),
@@ -153,7 +153,7 @@ function liveTab(drawFn, colls) {
 }
 
 function quickCheckOut(s) {
-  checkOut(app.store, app.today(), s.id, { at: nowHHMM(), by: myName() });
+  checkOut(app.store, app.today(), s.id, { at: app.nowHHMM(), by: myName() });
   toast(`${personName(s)} checked out`);
 }
 
@@ -442,7 +442,7 @@ function attendanceTab(ctx, s) {
       // "Remove absence" leaves a record with neither events nor an absence.
       if (!rec || (!rec.absent && !rec.events?.length)) continue;
       const day = n.slice(11);
-      const mins = minutesPresent(rec, day === app.today() ? nowHHMM() : null);
+      const mins = minutesPresent(rec, day === app.today() ? app.nowHHMM() : null);
       total += mins;
       if (rec.absent && !rec.events?.length) absent++;
       else present++;
@@ -496,10 +496,11 @@ function filesTab(ctx, s) {
   const input = h('input', { type: 'file', multiple: true, hidden: true });
   input.addEventListener('change', async () => {
     const files = [...input.files];
+    const fileScope = currentProjectFiles();
     input.value = '';
     for (const f of files) {
       try {
-        const att = await saveFile(f, { area: 'students', owner: s.id });
+        const att = await saveFile(f, { area: 'students', owner: s.id, files: fileScope });
         store.patch('students', s.id, (cur) => ({ ...cur, documents: [...(cur.documents || []), att] }));
         toast(`${f.name} uploaded`);
       } catch (err) {

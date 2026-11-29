@@ -11,7 +11,7 @@ import { toast } from '../ui/toast.js';
 import { setQuery } from '../ui/router.js';
 import { app, myName, isManager } from '../app.js';
 import { personName, pluralize, matches, formatHours } from '../core/format.js';
-import { attendanceName, indexDay, statusOf, currentRoom, firstIn, lastOut, minutesPresent, checkIn, checkOut, recordMissedCheckout, moveRoom, markAbsent, clearAbsent, removeEvent, updateEvent, staffClockIn, staffClockOut, staffMoveRoom, nowHHMM, studentRecordId, staffRecordId } from '../core/attendance.js';
+import { attendanceName, indexDay, statusOf, currentRoom, firstIn, lastOut, minutesPresent, checkIn, checkOut, recordMissedCheckout, moveRoom, markAbsent, clearAbsent, removeEvent, updateEvent, staffClockIn, staffClockOut, staffMoveRoom, studentRecordId, staffRecordId } from '../core/attendance.js';
 import { sortByName, sortRooms, pickupPeople, hasAllergy } from '../core/people.js';
 import { formatTime } from '../core/dates.js';
 import { childAvatar, staffAvatar, dayNav, attendancePill, roomDot } from './common.js';
@@ -199,7 +199,7 @@ export function render(ctx) {
 
   function doCheckIn(s, roomId) {
     const before = store.get(attendanceName(day), studentRecordId(s.id));
-    const rec = checkIn(store, day, s.id, { roomId: roomId || s.roomId, at: day === app.today() ? nowHHMM() : '08:00', by: myName() });
+    const rec = checkIn(store, day, s.id, { roomId: roomId || s.roomId, at: day === app.today() ? app.nowHHMM() : '08:00', by: myName() });
     toast(`${personName(s)} checked in`, { action: { label: 'Undo', run: undoer(day, rec, before) } });
   }
 
@@ -234,7 +234,7 @@ export function render(ctx) {
       const s = store.get('students', id);
       const st = statusOf(idx.get(id));
       if (!s || st === 'in') continue;
-      checkIn(store, day, id, { roomId: idx.get(id)?.roomId || s.roomId, at: day === app.today() ? nowHHMM() : '08:00', by: myName() });
+      checkIn(store, day, id, { roomId: idx.get(id)?.roomId || s.roomId, at: day === app.today() ? app.nowHHMM() : '08:00', by: myName() });
       n++;
     }
     selected.clear();
@@ -248,7 +248,7 @@ export function render(ctx) {
     let n = 0;
     for (const id of ids) {
       if (statusOf(idx.get(id)) !== 'in') continue;
-      checkOut(store, day, id, { at: nowHHMM(), by: myName() });
+      checkOut(store, day, id, { at: app.nowHHMM(), by: myName() });
       n++;
     }
     selected.clear();
@@ -259,7 +259,7 @@ export function render(ctx) {
   function checkInDialog(s, roomId) {
     const rooms = sortRooms(store.all('rooms'));
     const roomSel = select({ options: rooms.map((r) => ({ value: r.id, label: r.name })), value: roomId || s.roomId });
-    const time = textInput({ type: 'time', value: day === app.today() ? nowHHMM() : '08:00' });
+    const time = textInput({ type: 'time', value: day === app.today() ? app.nowHHMM() : '08:00' });
     const people = pickupPeople(store.all('guardians'), s.id);
     const by = select({ options: [{ value: '', label: 'Not recorded' }, ...people.map((g) => ({ value: personName(g), label: `${personName(g)}${g.relation ? ` (${g.relation})` : ''}` }))], value: '' });
     const note = textarea({ rows: 2, placeholder: 'Anything the teachers should know today' });
@@ -274,7 +274,7 @@ export function render(ctx) {
           {
             type: 'button',
             onClick: () => {
-              checkIn(store, day, s.id, { roomId: roomSel.value, at: time.value || nowHHMM(), by: myName(), person: by.value, note: note.value.trim() });
+              checkIn(store, day, s.id, { roomId: roomSel.value, at: time.value || app.nowHHMM(), by: myName(), person: by.value, note: note.value.trim() });
               toast(`${personName(s)} checked in`);
               close();
             },
@@ -291,7 +291,7 @@ export function render(ctx) {
     const historical = attendanceDay < app.today();
     const people = pickupPeople(store.all('guardians'), s.id);
     let person = '';
-    const time = textInput({ type: 'time', value: historical ? '' : nowHHMM() });
+    const time = textInput({ type: 'time', value: historical ? '' : app.nowHHMM() });
     const other = textInput({ placeholder: 'Name of the person picking up' });
     const reason = textarea({ rows: 2, placeholder: 'Why was the checkout recorded later?' });
     const error = h('p.notice.warning', { role: 'alert', hidden: true });
@@ -359,7 +359,7 @@ export function render(ctx) {
                   recordMissedCheckout(store, attendanceDay, s.id, { ...details, reason: reason.value });
                   toast(`Missed checkout recorded for ${personName(s)}`);
                 } else {
-                  const rec = checkOut(store, attendanceDay, s.id, { ...details, at: time.value || nowHHMM() });
+                  const rec = checkOut(store, attendanceDay, s.id, { ...details, at: time.value || app.nowHHMM() });
                   toast(`${personName(s)} checked out`, { action: { label: 'Undo', run: undoer(attendanceDay, rec) } });
                 }
                 close();
@@ -379,7 +379,7 @@ export function render(ctx) {
     const rooms = sortRooms(store.all('rooms'));
     openMenu(
       document.activeElement,
-      rooms.map((r) => ({ label: `Move to ${r.name}`, icon: 'door-open', run: () => (moveRoom(store, day, s.id, r.id, { at: nowHHMM(), by: myName() }), toast(`${personName(s)} moved to ${r.name}`)) })),
+      rooms.map((r) => ({ label: `Move to ${r.name}`, icon: 'door-open', run: () => (moveRoom(store, day, s.id, r.id, { at: app.nowHHMM(), by: myName() }), toast(`${personName(s)} moved to ${r.name}`)) })),
       { label: 'Move to room' },
     );
   }
@@ -451,7 +451,7 @@ export function render(ctx) {
     const idx = indexDay(store.all(attendanceName(day))).staff;
     const members = sortByName(store.all('staff').filter((m) => m.active !== false));
     const rooms = sortRooms(store.all('rooms'));
-    const now = day === app.today() ? nowHHMM() : null;
+    const now = day === app.today() ? app.nowHHMM() : null;
     if (!members.length) return emptyState({ icon: 'id-card', title: 'No staff yet', text: 'Add staff to track who is on site and keep ratios.', actions: isManager() ? [h('a.btn.primary', { href: '#/staff' }, 'Add staff')] : null });
     return h(
       'ul.checkin-list',
@@ -473,7 +473,7 @@ export function render(ctx) {
                     'button.btn.ghost',
                     {
                       type: 'button',
-                      onClick: (e) => openMenu(e.currentTarget, rooms.map((r) => ({ label: r.name, icon: 'door-open', checked: r.id === roomId, run: () => staffMoveRoom(store, day, m.id, r.id, { at: nowHHMM(), by: myName() }) })), { label: 'Assign room' }),
+                      onClick: (e) => openMenu(e.currentTarget, rooms.map((r) => ({ label: r.name, icon: 'door-open', checked: r.id === roomId, run: () => staffMoveRoom(store, day, m.id, r.id, { at: app.nowHHMM(), by: myName() }) })), { label: 'Assign room' }),
                     },
                     icon('door-open', 16),
                     h('span.hide-mobile', 'Room'),

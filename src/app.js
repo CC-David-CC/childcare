@@ -2,7 +2,7 @@
  * Shared runtime context: the store, the signed-in person, their role, and
  * helpers views use often. Set once at boot.
  */
-import { today as todayISO } from './core/dates.js';
+import { localClock, today as todayISO } from './core/dates.js';
 import { personName } from './core/format.js';
 
 export const app = {
@@ -17,7 +17,9 @@ export const app = {
   // { staffId } for staff. In the demo's family preview, the chosen family.
   me: { guardianId: null, staffId: null, studentIds: null },
   demoRole: null, // 'director' | 'family' in the demo
-  today: () => todayISO(),
+  center: null,
+  today: () => app.center ? localClock(app.center.zone).day : todayISO(),
+  nowHHMM: () => localClock(app.center?.zone).time,
   settings: () => app.store.state.settings,
 };
 

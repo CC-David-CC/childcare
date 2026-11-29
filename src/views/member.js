@@ -6,7 +6,7 @@ import { formDialog } from '../ui/dialog.js';
 import { toast } from '../ui/toast.js';
 import { app, isManager } from '../app.js';
 import { personName, formatHours, telHref } from '../core/format.js';
-import { attendanceName, staffRecordId, firstIn, lastOut, minutesPresent, statusOf, nowHHMM } from '../core/attendance.js';
+import { attendanceName, staffRecordId, firstIn, lastOut, minutesPresent, statusOf } from '../core/attendance.js';
 import { startOfWeek, addDays, formatDate, formatTime, diffDays } from '../core/dates.js';
 import { staffAvatar, roomDot } from './common.js';
 import { openStaffForm } from './staff.js';
@@ -26,7 +26,7 @@ export function render(ctx) {
     let total = 0;
     const rows = days().map((d) => {
       const rec = store.get(attendanceName(d), staffRecordId(m.id));
-      const mins = minutesPresent(rec, d === today ? nowHHMM() : null);
+      const mins = minutesPresent(rec, d === today ? app.nowHHMM() : null);
       total += mins;
       return h('tr', h('td', formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' })), h('td', firstIn(rec) ? formatTime(firstIn(rec)) : '-'), h('td', statusOf(rec) === 'in' ? pill('Working', 'success') : lastOut(rec) ? formatTime(lastOut(rec)) : '-'), h('td.r', mins ? formatHours(mins) : '-'));
     });

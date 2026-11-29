@@ -1,4 +1,5 @@
 /** Settings: school details, access and privacy, staff and family access, billing, lists, kiosk, appearance, and data. */
+import { CURRENCIES } from '../core/settings.js';
 import { h } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { pageHeader, card, field, textInput, textarea, select, segmented, moneyInput } from '../ui/components.js';
@@ -98,8 +99,9 @@ function bound(path, opts = {}) {
 const SECTION_VIEWS = {
   school() {
     const s = app.settings();
-    const currency = select({ options: ['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'NZD', 'MXN', 'INR', 'ZAR', 'JPY', 'CHF', 'SEK', 'NOK', 'DKK', 'BRL'].map((c) => ({ value: c, label: c })), value: s.currency });
-    currency.addEventListener('change', () => save({ currency: currency.value }));
+    const currency = select({ options: [...new Set([...CURRENCIES, s.currency])].map((c) => ({ value: c, label: c })), value: s.currency });
+    currency.disabled = Boolean(app.center);
+    currency.addEventListener('change', () => { if (!app.center) save({ currency: currency.value }); });
     const week = select({ options: [{ value: '0', label: 'Sunday' }, { value: '1', label: 'Monday' }], value: String(s.weekStart ?? 0) });
     week.addEventListener('change', () => save({ weekStart: Number(week.value) }));
     return [

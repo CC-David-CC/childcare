@@ -9,7 +9,7 @@ import { toast } from '../ui/toast.js';
 import { navigate } from '../ui/router.js';
 import { app, setKioskLock } from '../app.js';
 import { personName, firstName } from '../core/format.js';
-import { attendanceName, indexDay, statusOf, currentRoom, checkIn, checkOut, staffClockIn, staffClockOut, nowHHMM } from '../core/attendance.js';
+import { attendanceName, indexDay, statusOf, currentRoom, checkIn, checkOut, staffClockIn, staffClockOut } from '../core/attendance.js';
 import { sortRooms } from '../core/people.js';
 import { formatTime } from '../core/dates.js';
 import { childAvatar, staffAvatar } from './common.js';
@@ -69,7 +69,7 @@ export function render(ctx) {
   let dots = null;
   const root = h('div.kiosk', { role: 'application', 'aria-label': 'Check-in kiosk' }, live);
   const clock = h('span.kiosk-clock');
-  const tick = () => (clock.textContent = formatTime(nowHHMM()));
+  const tick = () => (clock.textContent = formatTime(app.nowHHMM()));
   tick();
   const timer = setInterval(tick, 15000);
   ctx.onDispose(() => clearInterval(timer));
@@ -172,8 +172,8 @@ export function render(ctx) {
               onClick: () => {
                 if (Date.now() - (lastTap.get(s.id) || 0) < REPEAT_TAP_MS) return;
                 lastTap.set(s.id, Date.now());
-                if (inNow) checkOut(store, day, s.id, { by: 'Kiosk', person: personName(who) });
-                else checkIn(store, day, s.id, { roomId, by: 'Kiosk', person: personName(who) });
+                if (inNow) checkOut(store, day, s.id, { at: app.nowHHMM(), by: 'Kiosk', person: personName(who) });
+                else checkIn(store, day, s.id, { roomId, at: app.nowHHMM(), by: 'Kiosk', person: personName(who) });
                 toast(inNow ? `${firstName(s)} checked out. See you soon!` : `${firstName(s)} checked in. Have a great day!`);
                 bump();
               },
@@ -195,8 +195,8 @@ export function render(ctx) {
     const inNow = statusOf(rec) === 'in';
     const rooms = sortRooms(store.all('rooms'));
     const go = (roomId) => {
-      if (inNow) staffClockOut(store, day, who.id, { by: 'Kiosk' });
-      else staffClockIn(store, day, who.id, { roomId, by: 'Kiosk' });
+      if (inNow) staffClockOut(store, day, who.id, { at: app.nowHHMM(), by: 'Kiosk' });
+      else staffClockIn(store, day, who.id, { roomId, at: app.nowHHMM(), by: 'Kiosk' });
       toast(inNow ? `${firstName(who)} clocked out` : `${firstName(who)} clocked in`);
       reset();
     };

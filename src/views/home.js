@@ -4,7 +4,7 @@ import { icon } from '../ui/icons.js';
 import { card, stat, pill, emptyState } from '../ui/components.js';
 import { app, isFamily, isManager, myStudents } from '../app.js';
 import { personName, pluralize, firstName } from '../core/format.js';
-import { attendanceName, indexDay, roomRatios, statusOf, currentRoom, firstIn, lastOut, nowHHMM } from '../core/attendance.js';
+import { attendanceName, indexDay, roomRatios, statusOf, currentRoom, firstIn, lastOut } from '../core/attendance.js';
 import { activityName, countByType, openNaps, sortActivities } from '../core/activities.js';
 import { upcomingBirthdays, expiringCertifications, sortRooms, hasAllergy } from '../core/people.js';
 import { allAccounts } from '../core/billing.js';
@@ -93,7 +93,7 @@ function ratiosCard(ratios) {
   const rows = ratios.rows;
   return card({
     title: 'Room ratios',
-    actions: h('span.subtle.small', `As of ${formatTime(nowHHMM())}`),
+    actions: h('span.subtle.small', `As of ${formatTime(app.nowHHMM())}`),
     flush: true,
     body: rows.length
       ? h(
@@ -177,7 +177,7 @@ function photosCard(acts) {
 function attentionCard({ acts, idx, enrolled, day }) {
   const store = app.store;
   const items = [];
-  const now = nowHHMM();
+  const now = app.nowHHMM();
   const close = app.settings().hours?.close || '18:00';
   const sleeping = openNaps(acts);
   if (sleeping.length) items.push({ icon: 'moon', tone: 'info', text: `${pluralize(sleeping.length, 'child', 'children')} still napping`, sub: sleeping.slice(0, 3).map((a) => firstName(store.get('students', a.studentId))).join(', '), href: '#/activities' });

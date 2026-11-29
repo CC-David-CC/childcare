@@ -84,6 +84,14 @@ export function startViews(main) {
     flushLive();
   });
 
+  const askToLeave = () => confirmDialog({
+    title: 'Discard unsaved changes?',
+    message: 'You have changes on this page that have not been saved.',
+    confirmLabel: 'Discard changes',
+    cancelLabel: 'Keep editing',
+    danger: true,
+  });
+
   async function show(r) {
     if (ignoreNext) {
       ignoreNext = false;
@@ -96,13 +104,7 @@ export function startViews(main) {
       return;
     }
     if (active?.dirty?.()) {
-      const leave = await confirmDialog({
-        title: 'Discard unsaved changes?',
-        message: 'You have changes on this page that have not been saved.',
-        confirmLabel: 'Discard changes',
-        cancelLabel: 'Keep editing',
-        danger: true,
-      });
+      const leave = await askToLeave();
       if (!leave) {
         ignoreNext = true;
         location.hash = lastHash;
@@ -174,7 +176,7 @@ export function startViews(main) {
   if(!routesDefined){defineRoutes();routesDefined=true;}
   const unroute=onRoute(show);
   startRouter();
-  return {current:currentRoute,dispose(){token++;active?.dispose?.();active=null;controller.abort();unsubscribe();unroute();}};
+  return {current:currentRoute,canLeave:() => !app.kioskLock && (!active?.dirty?.() || askToLeave()),dispose(){token++;active?.dispose?.();active=null;controller.abort();unsubscribe();unroute();}};
 }
 
 /** A container that redraws from renderFn on node.redraw(), keeping focus. */

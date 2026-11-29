@@ -4,7 +4,7 @@ import { newId } from './core/ids.js';
 const MAX_EDGE = 1920;
 const THUMB_EDGE = 480;
 const MAX_BYTES = 25 * 1024 * 1024;
-const memory = new Map(); // demo: path -> Blob
+let memory = new Map(); // mounted register: path -> Blob
 const urlCache = new Map(); // path -> object URL, least recently used first
 const MAX_URLS = 400; // each object URL keeps its file in memory
 const inflight = new Map(); // path -> Promise<url>
@@ -46,15 +46,15 @@ function safeName(name) {
   return String(name || 'file').replace(/[^\w.\- ]+/g, '_').replace(/\.{2,}/g, '.').replace(/^[.\s]+/, '').slice(-80) || 'file';
 }
 
-function writeBlob(path, blob) {
-  memory.set(path, blob);
+export function currentProjectFiles() {
+  return memory;
 }
 
 /**
  * Upload one File under area/owner. Resolves the attachment reference.
  * area: 'media' (activity photos; owner = month), 'students', 'messages', 'staff', 'school'.
  */
-export async function saveFile(file, { area, owner }) {
+export async function saveFile(file, { area, owner, files = memory }) {
   if (file.size > MAX_BYTES) throw new Error(`${file.name} is larger than 25 MB.`);
   const { blob, thumb, w, h } = await preparePhoto(file);
   const id = newId();
@@ -63,20 +63,13 @@ export async function saveFile(file, { area, owner }) {
   const base = safeName(name);
   const path = `${area}/${owner}/${id}-${base}`;
   const thumbPath = thumb ? `${area}/${owner}/${id}-t.jpg` : null;
-  await writeBlob(path, blob);
-  if (thumb) {
-    try {
-      await writeBlob(thumbPath, thumb);
-    } catch (err) {
-      // Nothing will refer to the photo, so do not leave it in storage.
-      await deleteFile({ path }).catch(() => {});
-      throw err;
-    }
-  }
+  files.set(path, blob);
+  if (thumb) files.set(thumbPath, thumb);
   const type = blob.type || file.type || 'application/octet-stream';
-  // What was just uploaded can be shown without downloading it again.
-  remember(path, blob);
-  if (thumb) remember(thumbPath, thumb);
+  if (files === memory) {
+    remember(path, blob);
+    if (thumb) remember(thumbPath, thumb);
+  }
   return clean({ id, name, type, size: blob.size, path, thumb: thumbPath, thumbSize:thumb?.size, w, h });
 }
 
@@ -122,13 +115,14 @@ export function fileUrl(att, { thumb = false } = {}) {
     return url;
   })();
   inflight.set(path, p);
-  p.finally(() => inflight.delete(path)).catch(() => {});
+  p.finally(() => { if (inflight.get(path) === p) inflight.delete(path); }).catch(() => {});
   return p;
 }
 
-export async function deleteFile(att) {
+export async function deleteFile(att, files = memory) {
   for (const path of [att.path, att.thumb].filter(Boolean)) {
-    memory.delete(path);
+    files.delete(path);
+    if (files !== memory) continue;
     const url = urlCache.get(path);
     if (url) URL.revokeObjectURL(url);
     urlCache.delete(path);
@@ -154,7 +148,8 @@ export function formatBytes(n) {
 
 export function replaceProjectFiles(files) {
   for(const url of urlCache.values()) URL.revokeObjectURL(url);
-  urlCache.clear();inflight.clear();memory.clear();
-  for(const [path,blob] of files) memory.set(path,blob);
+  urlCache.clear();
+  inflight.clear();
+  memory = files;
 }
-export function projectFile(path){return memory.get(path);}
+export function projectFile(path, files = memory) { return files.get(path); }

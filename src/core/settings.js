@@ -1,3 +1,5 @@
+export const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'NZD', 'MXN', 'INR', 'ZAR', 'JPY', 'CHF', 'SEK', 'NOK', 'DKK', 'BRL'];
+
 /** School-wide settings, stored as one small KV item. */
 
 export function defaultSettings() {

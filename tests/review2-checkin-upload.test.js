@@ -2,10 +2,12 @@
 import { describe, it, expect, vi } from 'vitest';
 
 const uploads = [];
+const registerFiles = new Map();
 URL.createObjectURL ||= () => 'blob:test';
 URL.revokeObjectURL ||= () => {};
 vi.mock('../src/files.js', () => ({
   isImage: (t) => /^image\//.test(t),
+  currentProjectFiles: () => registerFiles,
   saveFile: vi.fn(
     (f) =>
       new Promise((resolve) => uploads.push(() => resolve({ id: f.name, name: f.name, type: f.type, path: `media/x/${f.name}` }))),
@@ -36,6 +38,6 @@ describe('log activity uploads', () => {
     await settle();
     await settle();
     expect(store.all(activityName(app.today()))).toHaveLength(0);
-    expect(files.deleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: 'media/x/a.png' }));
+    expect(files.deleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: 'media/x/a.png' }), registerFiles);
   });
 });

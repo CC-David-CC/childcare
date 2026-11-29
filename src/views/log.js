@@ -10,11 +10,11 @@ import { field, textInput, textarea, select, segmented } from '../ui/components.
 import { toast } from '../ui/toast.js';
 import { app, myName } from '../app.js';
 import { ACTIVITY_TYPES, TYPE, MEAL_AMOUNTS, BOTTLE_CONTENTS, MOODS, KUDOS, DOMAINS, MILESTONE_LEVELS, logActivity, updateActivity, deleteActivity, activityName } from '../core/activities.js';
-import { attendanceName, indexDay, statusOf, nowHHMM } from '../core/attendance.js';
+import { attendanceName, indexDay, statusOf } from '../core/attendance.js';
 import { personName } from '../core/format.js';
 import { sortByName, sortRooms } from '../core/people.js';
 import { startOfWeek, weekday } from '../core/dates.js';
-import { saveFile, isImage, deleteFile } from '../files.js';
+import { currentProjectFiles, saveFile, isImage, deleteFile } from '../files.js';
 import { childAvatar, typeTile } from './common.js';
 
 /** Today's menu item for a meal, if the menu has one. */
@@ -81,7 +81,7 @@ function openForm({ type, studentIds, roomId, day, edit = null }) {
   const d = structuredClone(edit?.details || {});
   let files = []; // new File objects
   let keepMedia = [...(edit?.media || [])];
-  const at = edit?.at || nowHHMM();
+  const at = edit?.at || app.nowHHMM();
 
   return new Promise((resolve) => {
     let saved = null;
@@ -176,15 +176,16 @@ function openForm({ type, studentIds, roomId, day, edit = null }) {
       if (type === 'meds' && timeInput.value) details.time = timeInput.value;
       submitBtn.disabled = true;
       const day2 = dayInput.value || day;
+      const fileScope = currentProjectFiles();
       try {
         let media = keepMedia;
         if (files.length) {
           submitBtn.textContent = 'Uploading photos';
           const uploaded = [];
-          for (const f of files) uploaded.push(await saveFile(f, { area: 'media', owner: day2.slice(0, 7) }));
+          for (const f of files) uploaded.push(await saveFile(f, { area: 'media', owner: day2.slice(0, 7), files: fileScope }));
           // Cancelled while the photos were uploading: nothing is saved.
           if (closed) {
-            for (const m of uploaded) deleteFile(m).catch(() => {});
+            for (const m of uploaded) deleteFile(m, fileScope).catch(() => {});
             return;
           }
           media = [...keepMedia, ...uploaded];
@@ -192,7 +193,7 @@ function openForm({ type, studentIds, roomId, day, edit = null }) {
         if (edit) {
           // Photos shared with other children's entries stay until no entry uses them.
           const used = (m) => store.all(activityName(edit.day)).some((a) => a.id !== edit.id && a.media?.some((x) => x.path === m.path));
-          for (const m of edit.media || []) if (!media.includes(m) && !app.demo && !used(m)) deleteFile(m).catch(() => {});
+          for (const m of edit.media || []) if (!media.includes(m) && !app.demo && !used(m)) deleteFile(m, fileScope).catch(() => {});
           if (day2 !== edit.day) {
             deleteActivity(store, edit);
             saved = logActivity(store, { type, day: day2, at: timeInput.value, studentIds: [edit.studentId], roomOf: () => edit.roomId, details, note: note.value, media, staffOnly: staffOnly.checked, by: edit.by, byId: edit.byId });
