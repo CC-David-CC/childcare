@@ -1,7 +1,7 @@
 {
   "name": "Childcare",
   "short_name": "Childcare",
-  "description": "Childcare center management: check-in, daily reports, family messaging, and tuition billing.",
+  "description": "Childcare center management: check-in, daily reports, attendance, and tuition records.",
   "id": "childcare",
   "start_url": "./",
   "scope": "./",

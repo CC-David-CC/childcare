@@ -18,7 +18,7 @@ import { PREFIX, recordKey, recordPrefix, flattenMeta, bumpPlan } from './keys.j
 
 const BATCH = 100;
 
-/** Run async jobs with a small concurrency cap (KV limits concurrent lists). */
+/** Run async jobs with a small concurrency cap (bounded concurrency). */
 export async function pool(items, limit, fn) {
   const queue = items.map((it, i) => [it, i]);
   const out = new Array(items.length);
@@ -30,69 +30,6 @@ export async function pool(items, limit, fn) {
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return out;
-}
-
-export function createPuterBackend(puter) {
-  const kv = puter.kv;
-
-  async function listValues(pattern) {
-    const out = [];
-    let cursor;
-    for (let guard = 0; guard < 1000; guard++) {
-      const page = await kv.list({ pattern, returnValues: true, limit: 1000, ...(cursor ? { cursor } : {}) });
-      const items = Array.isArray(page) ? page : page?.items || [];
-      for (const it of items) if (it && it.value && typeof it.value === 'object') out.push(it.value);
-      cursor = Array.isArray(page) ? null : page?.cursor;
-      if (!cursor) break;
-    }
-    return out;
-  }
-
-  return {
-    kind: 'puter',
-    async loadMeta(metaKeys) {
-      const values = await pool(metaKeys, 4, (k) => kv.get(k));
-      return flattenMeta(Object.fromEntries(metaKeys.map((k, i) => [k, values[i]])));
-    },
-    async loadCollections(names) {
-      const lists = await pool(names, 3, (n) => listValues(recordPrefix(n)));
-      return Object.fromEntries(names.map((n, i) => [n, lists[i]]));
-    },
-    async loadSettings() {
-      return (await kv.get(`${PREFIX}settings`)) || null;
-    },
-    async putRecords(name, records) {
-      if (records.length === 1) {
-        await kv.set(recordKey(name, records[0].id), records[0]);
-        return;
-      }
-      for (let i = 0; i < records.length; i += BATCH) {
-        await kv.set(records.slice(i, i + BATCH).map((r) => ({ key: recordKey(name, r.id), value: r })));
-      }
-    },
-    async deleteRecords(name, ids) {
-      // No batch delete in KV; keep a few in flight to respect rate limits.
-      await pool(ids, 3, (id) => kv.del(recordKey(name, id)));
-    },
-    async saveSettings(settings) {
-      await kv.set(`${PREFIX}settings`, settings);
-    },
-    async bumpVersions(names) {
-      const plan = bumpPlan(names);
-      const keys = Object.keys(plan);
-      const res = await pool(keys, 4, (k) => kv.incr(k, plan[k]));
-      return flattenMeta(Object.fromEntries(keys.map((k, i) => [k, res[i] && typeof res[i] === 'object' ? res[i] : {}])));
-    },
-    async nextNumber(kind, atLeast = 1, count = 1) {
-      const read = (res) => Number(typeof res === 'object' ? res?.[kind] : res) || 0;
-      // Reserve `count` numbers at once; the result is the last of them.
-      let n = read(await kv.incr(`${PREFIX}seq`, { [kind]: count }));
-      // Catch the counter up with numbers already used; the increment keeps
-      // it atomic if another device does the same at the same time.
-      if (n - count + 1 < atLeast) n = read(await kv.incr(`${PREFIX}seq`, { [kind]: atLeast - (n - count + 1) }));
-      return n - count + 1;
-    },
-  };
 }
 
 /**

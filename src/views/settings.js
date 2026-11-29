@@ -11,14 +11,12 @@ import { COLLECTIONS, PARTITIONED, monthMetaKey, PREFIX } from '../core/keys.js'
 import { addMonths, startOfMonth } from '../core/dates.js';
 import { downloadText } from '../core/csv.js';
 import { personName } from '../core/format.js';
-import { accessCard } from './access.js';
 import { sha256Hex } from './kiosk.js';
 
-const REPO_URL = 'https://github.com/heyputer/everything';
+const REPO_URL = 'https://github.com/CC-David-CC/childcare';
 
 const SECTIONS = [
   { id: 'school', label: 'School', icon: 'school', manager: true },
-  { id: 'access', label: 'Staff and family access', icon: 'key' },
   { id: 'privacy', label: 'Family permissions', icon: 'shield', manager: true },
   { id: 'billing', label: 'Billing', icon: 'wallet', manager: true },
   { id: 'lists', label: 'Lists', icon: 'list', manager: true },
@@ -30,7 +28,7 @@ const SECTIONS = [
 ];
 
 export function render(ctx) {
-  const visible = SECTIONS.filter((s) => (app.env!=="webos" || !["access","data"].includes(s.id)) && (!s.manager || isManager()) && (!s.family || isFamily()) && !(isFamily() && s.id === 'access' && !app.team));
+  const visible = SECTIONS.filter((s) => (app.env !== "webos" || s.id !== "data") && (!s.manager || isManager()) && (!s.family || isFamily()));
   const section = visible.find((s) => s.id === ctx.params.section) || visible[0];
   const nav = h(
     'nav.settings-nav',
@@ -45,7 +43,7 @@ export function render(ctx) {
     const out = SECTION_VIEWS[section.id]();
     if (keep) queueMicrotask(() => restore(content, keep));
     return out;
-  }, section.id === 'access' ? ['settings'] : ['settings', 'guardians']);
+  }, ['settings', 'guardians']);
   content.addEventListener('input', (e) => (e.target.dataset.unsaved = '1'));
   content.addEventListener('change', (e) => delete e.target.dataset.unsaved);
   return { node: h('div.page', pageHeader({ title: 'Settings' }), h('div.settings', nav, h('div.settings-body', content))), title: `${section.label} · Settings` };
@@ -111,9 +109,6 @@ const SECTION_VIEWS = {
       }),
       card({ title: 'Hours and region', body: h('div.form-grid', field('Opens', bound(['hours', 'open'], { type: 'time' })), field('Closes', bound(['hours', 'close'], { type: 'time' }), { hint: 'Children still checked in after closing are flagged on Home.' }), field('Currency', currency), field('Week starts on', week)) }),
     ];
-  },
-  access() {
-    return accessCard();
   },
   privacy() {
     const a = app.settings().access || {};
@@ -204,9 +199,9 @@ const SECTION_VIEWS = {
       title: 'About',
       body: h(
         'div.stack',
-        h('p', 'Childcare is free and open-source childcare center management, part of the Everything project. Your data is stored in your own Puter account.'),
+        h('p', 'Childcare is free and open-source childcare center management, part of the Everything project. Save your register in WebOS My files.'),
         h('div.notice.warning', icon('warning'), h('span', 'This app is in early development. Features may change and data could be lost, so keep backups and do not rely on it for real records yet.')),
-        h('div.row', h('a.btn', { href: REPO_URL, target: '_blank', rel: 'noopener noreferrer' }, icon('github', 16), 'Source code on GitHub'), h('a.btn.ghost', { href: 'https://developer.puter.com', target: '_blank', rel: 'noopener noreferrer' }, 'Powered by Puter')),
+        h('div.row', h('a.btn', { href: REPO_URL, target: '_blank', rel: 'noopener noreferrer' }, icon('github', 16), 'Source code on GitHub')),
       ),
     });
   },

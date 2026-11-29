@@ -6,21 +6,19 @@ import { h, isTypingTarget } from './dom.js';
 import { icon } from './icons.js';
 import { openMenu, openPopover } from './menu.js';
 import { toast } from './toast.js';
-import { openDialog, confirmDialog } from './dialog.js';
+import { openDialog } from './dialog.js';
 import { navigate, onRoute, currentRoute } from './router.js';
 import { segmented, avatar } from './components.js';
 import { getThemeMode, setThemeMode } from './theme.js';
 import { app } from '../app.js';
 import { openSearch } from './search.js';
 import { createActions } from '../views/create.js';
-import { canSignOut, signOut } from '../platform.js';
-import { switchWorkspace } from '../team.js';
 import { role, isFamily, isManager, myStudents, myName } from '../app.js';
 import { unreadCount } from '../core/messages.js';
 import { allAccounts } from '../core/billing.js';
 import { personName } from '../core/format.js';
 
-const REPO_URL = 'https://github.com/heyputer/everything';
+const REPO_URL = 'https://github.com/CC-David-CC/childcare';
 const RAIL_KEY = 'childcare.rail';
 
 const STAFF_NAV = [
@@ -70,7 +68,7 @@ function sectionFor(route) {
   return allNav().find((n) => n.id === id)?.id || (first === 'settings' ? 'settings' : 'home');
 }
 
-export function buildShell({ onSignIn } = {}) {
+export function buildShell() {
   const store = app.store;
   let railMode = 'expanded';
   try {
@@ -138,7 +136,6 @@ export function buildShell({ onSignIn } = {}) {
         { href: REPO_URL, target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Source code on GitHub (opens in a new tab)', title: 'Source code on GitHub' },
         icon('github', 18),
       ),
-      h('span.powered.grow', 'Powered by ', h('a', { href: 'https://developer.puter.com', target: '_blank', rel: 'noopener noreferrer' }, 'Puter')),
       railToggle,
     ),
   );
@@ -170,28 +167,7 @@ export function buildShell({ onSignIn } = {}) {
     accountBtn,
   );
 
-  accountBtn.addEventListener('click', () => app.env==='webos' ? navigate('/settings/appearance') : openAccountMenu(accountBtn,onSignIn));
-
-  // ---- Demo banner ----------------------------------------------------------
-
-  const banner = app.demo
-    ? h(
-        'section.demo-banner',
-        { 'aria-label': 'Demo mode' },
-        icon('info', 16),
-        h(
-          'span.grow',
-          h('span.long', app.demoRole === 'family' ? 'You are previewing the family app for a sample school. Changes stay in this tab.' : 'You are exploring a sample school. Changes stay in this tab and disappear when you leave.'),
-          h('span.short', app.demoRole === 'family' ? 'Family preview. Nothing is saved.' : 'Sample school. Nothing is saved.'),
-        ),
-        h(
-          'a.btn.sm.ghost.hide-mobile',
-          { href: app.demoRole === 'family' ? '?demo=1' : '?demo=family' },
-          app.demoRole === 'family' ? 'Switch to director view' : 'Preview family app',
-        ),
-        h('button.btn.sm.primary', { type: 'button', onClick: () => onSignIn?.() }, h('span.long', 'Sign in to start your own'), h('span.short', 'Sign in')),
-      )
-    : null;
+  accountBtn.addEventListener('click', () => navigate('/settings/appearance'));
 
   // ---- Mobile tab bar -------------------------------------------------------
 
@@ -212,7 +188,7 @@ export function buildShell({ onSignIn } = {}) {
     { dataset: { rail: railMode } },
     h('a.skip-link', { href: '#main', onClick: (e) => (e.preventDefault(), main.focus()) }, 'Skip to content'),
     rail,
-    h('div.main-col', topbar, banner, main),
+    h('div.main-col', topbar, main),
     tabbar,
   );
 
@@ -331,76 +307,6 @@ export function openCreateMenu(anchor) {
   openMenu(anchor, items, { label: 'Log or add' });
 }
 
-function openAccountMenu(anchor, onSignIn) {
-  // A small dialog rather than a role=menu: it mixes a theme control with
-  // links, which a menu may not contain.
-  openPopover(
-    anchor,
-    ({ close }) => {
-      const link = (label, ic, attrs) => h(attrs.href ? 'a.menu-item' : 'button.menu-item', { type: attrs.href ? null : 'button', ...attrs }, icon(ic, 16), h('span.grow', label));
-      const items = [
-        link('Settings', 'settings', { href: '#/settings', onClick: () => close() }),
-        link('Keyboard shortcuts', 'keyboard', { onClick: () => (close(), showShortcuts()) }),
-        link('Source code on GitHub', 'github', { href: REPO_URL, target: '_blank', rel: 'noopener noreferrer', onClick: () => close() }),
-      ];
-      let footer = null;
-      if (app.demo) footer = link('Sign in with Puter', 'log-in', { onClick: () => (close(), onSignIn?.()) });
-      else if (canSignOut())
-        footer = link('Sign out', 'log-out', {
-          onClick: async () => {
-            close();
-            if (app.store.pendingCount()) {
-              const ok = await confirmDialog({
-                title: 'Sign out with unsaved changes?',
-                message: 'Some changes have not reached the cloud yet. Signing out now discards them.',
-                confirmLabel: 'Sign out anyway',
-                danger: true,
-              });
-              if (!ok) return;
-            }
-            await signOut(app.user?.uuid);
-            location.hash = '';
-            location.reload();
-          },
-        });
-      return h(
-        'div.account-pop',
-        h(
-          'div.row',
-          { style: { padding: '10px 10px 12px' } },
-          avatar(app.demo ? myName() : app.user?.username || 'Guest', { color: '#55606e', img: app.avatarUrl, size: 'lg' }),
-          h(
-            'div.grow',
-            h('div', { style: { fontWeight: '700' } }, app.demo ? (app.demoRole === 'family' ? 'Family preview' : 'Demo mode') : app.user?.username || ''),
-            h('div.subtle', { style: { fontSize: '12px' } }, app.demo ? 'Nothing is saved' : `${roleLabel()} · Signed in with Puter`),
-          ),
-        ),
-        h('div.menu-sep'),
-        h(
-          'div',
-          { style: { padding: '6px 10px 10px' } },
-          h('div.menu-label#theme-label', { style: { padding: '0 0 8px' } }, 'Appearance'),
-          segmented({
-            label: 'Theme',
-            value: getThemeMode(),
-            items: [
-              { value: 'system', label: 'System', icon: 'monitor' },
-              { value: 'light', label: 'Light', icon: 'sun' },
-              { value: 'dark', label: 'Dark', icon: 'moon' },
-            ],
-            onChange: (v) => setThemeMode(v),
-          }),
-        ),
-        schoolSwitcher(close),
-        h('div.menu-sep'),
-        h('nav', { 'aria-label': 'Account' }, items),
-        footer ? [h('div.menu-sep'), footer] : null,
-      );
-    },
-    { align: 'end', label: 'Account and appearance', role: 'dialog' },
-  );
-}
-
 function roleLabel() {
   const r = role();
   if (app.demo) return app.demoRole === 'family' ? 'Family preview' : 'Sample school';
@@ -412,38 +318,6 @@ function roleLabel() {
 }
 
 /** Lists the person's own school and those they joined, when there is a choice. */
-function schoolSwitcher(close) {
-  const ws = app.workspaces;
-  if (app.demo || !ws || !ws.joined?.length) return null;
-  const current = app.team && app.team.role !== 'owner' ? app.team.url : 'own';
-  const label = (r) => (r === 'parent' ? 'Family' : r === 'admin' ? 'Admin' : 'Staff');
-  const options = [{ id: 'own', label: 'My school', sub: app.team?.role === 'owner' || current === 'own' ? app.store.state.settings.school.name || '' : '' }, ...ws.joined.map((j) => ({ id: j.url, label: j.school || 'School', sub: label(j.role) }))];
-  return [
-    h('div.menu-sep'),
-    h('div.menu-label', 'School'),
-    h(
-      'div',
-      { role: 'group', 'aria-label': 'Switch school' },
-      options.map((o) =>
-        h(
-          'button.menu-item',
-          {
-            type: 'button',
-            'aria-current': o.id === current ? 'true' : null,
-            onClick: () => {
-              close();
-              if (o.id !== current) switchWorkspace(o.id);
-            },
-          },
-          icon(o.id === 'own' ? 'home' : 'school', 16),
-          h('span.grow', o.label, o.sub ? h('span.menu-desc', o.sub) : null),
-          o.id === current ? icon('check', 16) : null,
-        ),
-      ),
-    ),
-  ];
-}
-
 function openMoreSheet() {
   const tabs = tabbarIds();
   const more = [...allNav().filter((n) => !tabs.includes(n.id)), ...(isFamily() ? [] : [{ id: 'kiosk', label: 'Check-in kiosk', icon: 'tablet', href: '#/kiosk' }])];

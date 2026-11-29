@@ -1,29 +1,9 @@
-/**
- * Photos and documents live in the app's own Puter folder (or, for a school
- * with staff and family access, in the director's drive behind the school
- * worker), never in KV. Records keep only a small reference:
- *   { id, name, type, size, path, thumb?, w?, h? }
- *
- * Paths are "<area>/<owner>/<id>-<name>", e.g. media/2026-10/k3x9-park.jpg
- * or students/<studentId>/k3xa-photo.jpg. The worker uses the area and
- * owner to decide who may read a file.
- *
- * Photos are downscaled in the browser before upload (createImageBitmap and
- * OffscreenCanvas, off the main thread's layout work) and get a small
- * thumbnail, so feeds download a few dozen kilobytes per photo. Downloaded
- * files are immutable (every path is unique), so they are kept in an
- * IndexedDB cache and never fetched twice.
- *
- * In the demo there is no cloud, so files live in memory for the session.
- */
-import { app } from './app.js';
+/** Attachments belong to the open WebOS project. */
 import { newId } from './core/ids.js';
-import { uploadFile, downloadFile, call } from './team.js';
 
 const MAX_EDGE = 1920;
 const THUMB_EDGE = 480;
 const MAX_BYTES = 25 * 1024 * 1024;
-export const TEAM_MAX_BYTES = 12 * 1024 * 1024; // what the school server accepts per file
 const memory = new Map(); // demo: path -> Blob
 const urlCache = new Map(); // path -> object URL, least recently used first
 const MAX_URLS = 400; // each object URL keeps its file in memory
@@ -66,10 +46,8 @@ function safeName(name) {
   return String(name || 'file').replace(/[^\w.\- ]+/g, '_').replace(/\.{2,}/g, '.').replace(/^[.\s]+/, '').slice(-80) || 'file';
 }
 
-async function writeBlob(path, blob) {
-  if (app.env==='webos' || app.demo || typeof puter === 'undefined') memory.set(path, blob);
-  else if (app.team?.url) await uploadFile(app.team.url, path, blob);
-  else await puter.fs.write(path, blob, { createMissingParents: true, overwrite: true });
+function writeBlob(path, blob) {
+  memory.set(path, blob);
 }
 
 /**
@@ -79,7 +57,6 @@ async function writeBlob(path, blob) {
 export async function saveFile(file, { area, owner }) {
   if (file.size > MAX_BYTES) throw new Error(`${file.name} is larger than 25 MB.`);
   const { blob, thumb, w, h } = await preparePhoto(file);
-  if (app.team?.url && blob.size > TEAM_MAX_BYTES) throw new Error(`${file.name} is larger than 12 MB, the limit for a shared school.`);
   const id = newId();
   // A photo converted to JPEG gets a name that says so.
   const name = blob !== file && blob.type === 'image/jpeg' && !/\.jpe?g$/i.test(file.name) ? `${String(file.name || 'photo').replace(/\.[^.]*$/, '')}.jpg` : file.name;
@@ -109,7 +86,6 @@ function clean(o) {
 
 function remember(path, blob) {
   if (!urlCache.has(path)) cacheUrl(path, URL.createObjectURL(blob));
-  if(app.env!=='webos') blobCache.put(path, blob);
 }
 
 /** Keep an object URL, releasing the least recently used beyond the cap. */
@@ -128,7 +104,7 @@ function cacheUrl(path, url) {
  * `ref` and `id` name the record that shows the file; families need them so
  * the school server can check they may see it.
  */
-export function fileUrl(att, { thumb = false, ref, id } = {}) {
+export function fileUrl(att, { thumb = false } = {}) {
   const path = thumb && att.thumb ? att.thumb : att.path;
   if (urlCache.has(path)) {
     const url = urlCache.get(path);
@@ -137,12 +113,8 @@ export function fileUrl(att, { thumb = false, ref, id } = {}) {
   }
   if (inflight.has(path)) return inflight.get(path);
   const p = (async () => {
-    let blob = memory.get(path) || (app.env==='webos' ? null : await blobCache.get(path));
-    if (!blob) {
-      if (app.env==='webos' || app.demo || typeof puter === 'undefined') throw new Error('File not available');
-      blob = app.team?.url ? await downloadFile(app.team.url, path, { ref, id, type: att.type }) : await puter.fs.read(path);
-      if(app.env!=='webos') blobCache.put(path, blob);
-    }
+    let blob = memory.get(path);
+    if (!blob) throw new Error('File not available in the open project.');
     const type = path === att.thumb ? 'image/jpeg' : att.type;
     if (type && blob.type !== type) blob = new Blob([blob], { type });
     const url = URL.createObjectURL(blob);
@@ -160,25 +132,12 @@ export async function deleteFile(att) {
     const url = urlCache.get(path);
     if (url) URL.revokeObjectURL(url);
     urlCache.delete(path);
-    if(app.env!=='webos') blobCache.del(path);
-    if (app.env==='webos' || app.demo || typeof puter === 'undefined') continue;
-    if (app.team?.url) {
-      await call(app.team.url, 'fileDelete', { path }).catch(() => {});
-    } else {
-      try {
-        await puter.fs.delete(path);
-      } catch (err) {
-        if (!/not.?found|subject_does_not_exist/i.test(String(err?.code || err?.message || err))) throw err;
-      }
-    }
+
   }
 }
 
-/** Forget the files cached on this device for a person (signing out). */
-export async function clearFileCache(uuid) {
-  for (const url of urlCache.values()) URL.revokeObjectURL(url);
-  urlCache.clear();
-  await blobCache.clear(`${uuid}|`);
+export async function clearFileCache() {
+  replaceProjectFiles(new Map());
 }
 
 /** Demo files are generated in the browser and kept in memory. */
@@ -192,96 +151,6 @@ export function formatBytes(n) {
   const i = Math.min(u.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
   return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${u[i]}`;
 }
-
-/**
- * Persistent cache of downloaded files, keyed by path (paths never change
- * content). Keeps the most recent entries and drops the rest, checking on the
- * first write of every visit and every 50 writes after.
- */
-const blobCache = (() => {
-  const DB = 'childcare-files';
-  const STORE = 'blobs';
-  const MAX = 600;
-  let dbp = null;
-  const open = () =>
-    (dbp ??= new Promise((resolve, reject) => {
-      if (typeof indexedDB === 'undefined') return reject(new Error('no idb'));
-      const req = indexedDB.open(DB, 2);
-      req.onupgradeneeded = (e) => {
-        const store = e.oldVersion < 1 ? req.result.createObjectStore(STORE) : req.transaction.objectStore(STORE);
-        // Lets pruning find the oldest entries without reading any file.
-        if (!store.indexNames.contains('at')) store.createIndex('at', 'at');
-      };
-      req.onsuccess = () => {
-        req.result.onversionchange = () => req.result.close();
-        resolve(req.result);
-      };
-      req.onerror = () => reject(req.error);
-      req.onblocked = () => reject(new Error('file cache blocked by another tab'));
-    }));
-  const scope = () => (app.user ? `${app.user.uuid}|${app.team?.url || 'own'}|` : null);
-  let writes = 0;
-  function prune(db) {
-    const store = db.transaction(STORE, 'readwrite').objectStore(STORE);
-    const q = store.count();
-    q.onsuccess = () => {
-      let extra = q.result - MAX;
-      if (extra <= 0) return;
-      const c = store.index('at').openKeyCursor();
-      c.onsuccess = () => {
-        const cur = c.result;
-        if (!cur || extra-- <= 0) return;
-        store.delete(cur.primaryKey);
-        cur.continue();
-      };
-    };
-  }
-  return {
-    async get(path) {
-      const s = scope();
-      if (!s) return null;
-      try {
-        const db = await open();
-        return await new Promise((resolve) => {
-          const q = db.transaction(STORE).objectStore(STORE).get(s + path);
-          q.onsuccess = () => resolve(q.result?.blob || null);
-          q.onerror = () => resolve(null);
-        });
-      } catch {
-        return null;
-      }
-    },
-    async put(path, blob) {
-      const s = scope();
-      if (!s || !blob || blob.size > 4 * 1024 * 1024) return;
-      try {
-        const db = await open();
-        db.transaction(STORE, 'readwrite').objectStore(STORE).put({ blob, at: Date.now() }, s + path);
-        if (writes++ % 50 === 0) prune(db);
-      } catch {
-        /* cache is optional */
-      }
-    },
-    async del(path) {
-      const s = scope();
-      if (!s) return;
-      try {
-        (await open()).transaction(STORE, 'readwrite').objectStore(STORE).delete(s + path);
-      } catch {
-        /* cache is optional */
-      }
-    },
-    async clear(prefix) {
-      const db = await open();
-      await new Promise((resolve, reject) => {
-        const t = db.transaction(STORE, 'readwrite');
-        t.objectStore(STORE).delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
-        t.oncomplete = () => resolve();
-        t.onerror = t.onabort = () => reject(t.error);
-      });
-    },
-  };
-})();
 
 export function replaceProjectFiles(files) {
   for(const url of urlCache.values()) URL.revokeObjectURL(url);

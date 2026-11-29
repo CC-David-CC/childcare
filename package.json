@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Childcare center management: check-in, daily activity reports, family messaging, and tuition billing.",
+  "description": "Childcare center management: check-in, daily activity reports, attendance, and tuition records.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

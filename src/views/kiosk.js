@@ -7,8 +7,7 @@ import { h } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { toast } from '../ui/toast.js';
 import { navigate } from '../ui/router.js';
-import { app, setKioskLock, isManager } from '../app.js';
-import { call } from '../team.js';
+import { app, setKioskLock } from '../app.js';
 import { personName, firstName } from '../core/format.js';
 import { attendanceName, indexDay, statusOf, currentRoom, checkIn, checkOut, staffClockIn, staffClockOut, nowHHMM } from '../core/attendance.js';
 import { sortRooms } from '../core/people.js';
@@ -36,11 +35,6 @@ function leave() {
  * checks it, since staff devices never receive staff PINs.
  */
 async function lookup(store, pin) {
-  if (app.team?.url) {
-    const { match } = await call(app.team.url, 'kioskLookup', { pin });
-    if (!match) return null;
-    return match.kind === 'staff' ? { kind: 'staff', who: store.get('staff', match.id) } : { kind: 'guardian', who: store.get('guardians', match.id) };
-  }
   const m = store.all('staff').find((x) => x.pin && x.pin === pin && x.active !== false);
   if (m) return { kind: 'staff', who: m };
   const g = store.all('guardians').find((x) => x.pin && x.pin === pin && (x.studentIds || []).length);
@@ -48,15 +42,6 @@ async function lookup(store, pin) {
 }
 
 async function exitAllowed(pin) {
-  if (app.team?.url) {
-    try {
-      return (await call(app.team.url, 'kioskExit', { pin })).match;
-    } catch (err) {
-      // The kiosk outlives reloads, so with the server unreachable the
-      // director and admins check against the PIN's hash they hold.
-      if (!isManager() || (err?.status > 0 && err.status < 500)) throw err;
-    }
-  }
   const hash = app.settings().kioskPinHash;
   return !hash || (await sha256Hex(pin)) === hash;
 }

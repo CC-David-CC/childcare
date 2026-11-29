@@ -4,13 +4,12 @@ import { icon } from '../ui/icons.js';
 import { card, pill, emptyState, field, textInput } from '../ui/components.js';
 import { formDialog } from '../ui/dialog.js';
 import { toast } from '../ui/toast.js';
-import { app, isManager, role } from '../app.js';
+import { app, isManager } from '../app.js';
 import { personName, formatHours, telHref } from '../core/format.js';
 import { attendanceName, staffRecordId, firstIn, lastOut, minutesPresent, statusOf, nowHHMM } from '../core/attendance.js';
 import { startOfWeek, addDays, formatDate, formatTime, diffDays } from '../core/dates.js';
 import { staffAvatar, roomDot } from './common.js';
 import { openStaffForm } from './staff.js';
-import { inviteStaff } from './invite.js';
 
 export function render(ctx) {
   const store = app.store;
@@ -37,7 +36,7 @@ export function render(ctx) {
         'header.child-head',
         staffAvatar(m, { size: 'xl' }),
         h('div.child-titles', h('nav.crumbs', { 'aria-label': 'Breadcrumb' }, h('a', { href: '#/staff' }, 'Staff'), icon('chevron-right', 14)), h('h1', personName(m)), h('div.child-meta', m.title ? h('span', m.title) : null, ...(m.roomIds || []).map((r) => roomDot(store.get('rooms', r))), m.active === false ? pill('Former staff', 'neutral') : null)),
-        isManager() ? h('div.child-actions', !m.memberUuid && app.env!=='webos' ? h('button.btn', { type: 'button', onClick: () => inviteStaff(m) }, icon('send', 16), 'Invite to app') : null, !m.memberUuid && role() === 'owner' && app.env!=='webos' ? h('button.btn', { type: 'button', onClick: () => inviteStaff(m, 'admin') }, icon('shield', 16), 'Invite as admin') : null, h('button.btn.primary', { type: 'button', onClick: () => openStaffForm(m) }, icon('pencil', 16), 'Edit')) : null,
+        isManager() ? h('div.child-actions', h('button.btn.primary', { type: 'button', onClick: () => openStaffForm(m) }, icon('pencil', 16), 'Edit')) : null,
       ),
       h(
         'div.profile-grid',
