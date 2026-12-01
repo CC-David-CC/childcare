@@ -397,6 +397,22 @@ BEGIN
         FROM webos_childcare.pickup_rules(candidate) p
         WHERE (p.center,p.student,p.display_name)=(decision_row.center,decision_row.student,decision_row.display_name)
           AND (decision_row.legacy OR p.guardian=decision_row.guardian);
+        -- Export and explicitly granted copies can carry past decisions even
+        -- after the guardian's approval is revoked. Recognition is limited to
+        -- the exact accepted event for a register the importer may read.
+        IF known=0 AND NEW.ordinal=1 AND candidate->>'projectId' IS NOT NULL THEN
+            SELECT min(h.guardian),count(DISTINCT h.guardian) INTO authorized,known
+            FROM webos_childcare.pickup_decision h
+            JOIN webos_childcare.native_editions d ON (d.owner_subject,d.item,d.ordinal)=(h.subject,h.item,h.revision)
+            WHERE d.document_key=candidate->>'projectId'
+              AND (h.center,h.decision,h.day,h.student,h.event_digest)=
+                  (decision_row.center,decision_row.decision,decision_row.day,decision_row.student,decision_row.event_digest)
+              AND (h.subject=NEW.subject OR EXISTS(
+                  SELECT FROM webos_teams.project p JOIN webos_teams.project_grant g USING(business,project)
+                  JOIN webos_teams.member m ON (m.business,m.subject)=(g.business,g.subject)
+                  WHERE (p.owner_subject,p.item,p.kind,g.subject,g.command)=
+                        (h.subject,h.item,'childcare',NEW.subject,'childcare.read-project')));
+        END IF;
         IF known<>1 THEN
             RAISE EXCEPTION 'That person is not approved to pick up this child in this center' USING ERRCODE='42501';
         END IF;

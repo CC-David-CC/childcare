@@ -10,7 +10,7 @@ PostgreSQL stores revisioned primitive facts and field membership. A field’s k
 
 An attachment path within a center identifies its original digest. Attachment visibility changes by revision. The same relative path can exist independently in another center. Hosted uploads preserve the original bytes and store a generated display thumbnail separately when available.
 
-A pickup decision is keyed by register, center and decision ID. The database validates the specific guardian and child, preserves the accepted event and takes the signed actor from the accepted Files revision. Workers can record a pickup for a guardian already approved by the owner. Approval changes remain with the register owner. Revocation leaves earlier decisions readable. An imported historical record identifies the signed importer in Pickup decisions. Live checkout, the child profile and the local kiosk all require the approved guardian path in WebOS.
+A pickup decision is keyed by register, center and decision ID. The database validates the specific guardian and child, preserves the accepted event and takes the signed actor from the accepted Files revision. The receipt shows the child and center from that edition. Workers can record a pickup for a guardian already approved by the owner. Approval changes remain with the register owner. Revocation leaves earlier decisions readable, including an owner’s exact reimport and a copy delivered under a current read grant. An imported historical record identifies the signed importer in Pickup decisions. Live checkout, the child profile and the local kiosk all require the approved guardian path in WebOS.
 
 ## Physical phone replay
 

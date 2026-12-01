@@ -2,24 +2,29 @@ BEGIN;
 
 CREATE FUNCTION webos_childcare.pickup_status(names text[],expected text,attendance_day date) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET jit=off AS $$
-DECLARE who text:=webos_teams.document_actor('childcare','read'); f record; doc jsonb; result jsonb;
+DECLARE who text:=webos_teams.document_actor('childcare','read'); f record; result jsonb;
 BEGIN
     SELECT * INTO f FROM webos_files.file_info(names);
     IF f.id IS NULL OR f.id::text||'.'||f.ordinal IS DISTINCT FROM expected OR NOT EXISTS(
         SELECT FROM webos_files.revision r WHERE (r.subject,r.id,r.ordinal,r.codec)=(who,f.id,f.ordinal,'childcare/1-json-1'))
     THEN RAISE EXCEPTION 'Reopen the accepted Childcare register' USING ERRCODE='WF409'; END IF;
-    doc:=webos_childcare.read_fields(who,f.id,f.ordinal);
+    WITH picked AS MATERIALIZED (
+        SELECT p.* FROM webos_childcare.pickup_decision p
+        WHERE (p.subject,p.item,p.day)=(who,f.id,attendance_day) AND p.revision<=f.ordinal
+    ), editions AS MATERIALIZED (
+        SELECT x.revision,webos_childcare.read_fields(who,f.id,x.revision) AS doc
+        FROM (SELECT DISTINCT revision FROM picked) x
+    )
     SELECT coalesce(jsonb_agg(jsonb_build_object('day',p.day,'center',coalesce(s.profile->>'name','Default register'),
         'child',webos_childcare.guardian_name(k),'pickup',e.display_name,'recordedBy',coalesce(a.username,r.actor),
         'actor',r.actor,'revision',p.item::text||'.'||p.revision,'source',p.source)
         ORDER BY s.profile->>'name',webos_childcare.guardian_name(k),p.revision,p.decision),'[]') INTO result
-    FROM webos_childcare.pickup_decision p
+    FROM picked p JOIN editions old USING(revision)
     JOIN webos_files.revision r ON (r.subject,r.id,r.ordinal)=(p.subject,p.item,p.revision)
     LEFT JOIN webos_identity.account a ON a.subject=r.actor
-    JOIN webos_childcare.centers(doc) s ON s.center=p.center
-    JOIN webos_childcare.checkout_events(doc) e ON (e.center,e.day,e.student,e.decision)=(p.center,p.day,p.student,p.decision)
-    JOIN LATERAL jsonb_array_elements(s.book#>'{collections,students}') k ON k->>'id'=p.student
-    WHERE (p.subject,p.item,p.day)=(who,f.id,attendance_day) AND p.revision<=f.ordinal;
+    JOIN LATERAL webos_childcare.centers(old.doc) s ON s.center=p.center
+    JOIN LATERAL webos_childcare.checkout_events(old.doc) e ON (e.center,e.day,e.student,e.decision)=(p.center,p.day,p.student,p.decision)
+    JOIN LATERAL jsonb_array_elements(s.book#>'{collections,students}') k ON k->>'id'=p.student;
     RETURN result;
 END;
 $$;

@@ -75,6 +75,8 @@ def replay(database, starter, reference):
         manager=account('childcare')
         worker=account('childcare')
         ordinary=account()
+        reviewer=account('childcare')
+        outsider=account('childcare')
         path='Willow register.childcare'
         copy='Front desk copy.childcare'
         team=uuid4()
@@ -159,8 +161,18 @@ def replay(database, starter, reference):
             sql('SELECT webos_teams.set_worker(%s,%s,false)',(team,worker[0]))
             revoked=deepcopy(report)
             revoked['collections']['guardians'][0]['canPickup']=False
+            revoked['center']={'id':'renamed-center','name':'Renamed Willow','zone':'Europe/London'}
             new=save(path,revoked,done)
             check('Revocation leaves the historical pickup visible with its original person',opened(path,new)==revoked)
+            check('The pickup receipt keeps the center label from the decision edition',decisions(path,new)==proof)
+            portable=save('After revocation export.childcare',revoked)
+            check('The owner can reimport the exact history after revocation',opened('After revocation export.childcare',portable)==revoked
+                  and decisions('After revocation export.childcare',portable)[0]['source']=='imported')
+            altered=deepcopy(revoked)
+            altered['collections'][lesson][0]['events'][-1]['at']='16:31'
+            reject('An import cannot invent altered pickup history after revocation','42501',lambda:save('Altered history.childcare',altered))
+            sql('SELECT webos_teams.set_worker(%s,%s,true)',(team,reviewer[0]))
+            sql("SELECT webos_teams.share_document('childcare',%s,%s,%s,%s,'read')",(team,[path],ref(new),reviewer[0]))
             invalid=deepcopy(revoked)
             invalid['collections'][lesson][0]['events'].extend([{'type':'in','at':'16:40'},
                 {'type':'out','at':'17:00','person':events[1]['person'],'pickupId':'after-revocation','pickupGuardianId':guardian['id']}])
@@ -187,6 +199,14 @@ def replay(database, starter, reference):
             reject('A removed worker cannot submit again','42501',lambda:submit(finished,new))
         with session(ordinary):
             reject('An ordinary account cannot import a protected register','42501',lambda:save('Unenrolled.childcare',starter))
+        with session(outsider):
+            reject('An unrelated enrolled account cannot borrow accepted history','42501',lambda:save('Outside history.childcare',revoked))
+        with session(reviewer):
+            past='Read-only archived pickup.childcare'
+            sql("SELECT webos_teams.take_document('childcare',%s,%s,%s,%s)",(team,project,past,uuid4()))
+            accepted_copy=latest(past)
+            check('A current read grant can open an exact copy of revoked historical approval',
+                  opened(past,accepted_copy)==revoked and decisions(past,accepted_copy)[0]['source']=='imported')
 
         check('The database registers the signed worker on the accepted childcare revision',sql(
             'SELECT p.student,p.guardian,p.source,r.actor FROM webos_childcare.pickup_decision p '
