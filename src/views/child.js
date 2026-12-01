@@ -153,6 +153,10 @@ function liveTab(drawFn, colls) {
 }
 
 function quickCheckOut(s) {
+  if (app.env === 'webos') {
+    void import('./attendance.js').then(({ openCheckout }) => openCheckout(s, app.today()));
+    return;
+  }
   checkOut(app.store, app.today(), s.id, { at: app.nowHHMM(), by: myName() });
   toast(`${personName(s)} checked out`);
 }
@@ -500,7 +504,7 @@ function filesTab(ctx, s) {
     input.value = '';
     for (const f of files) {
       try {
-        const att = await saveFile(f, { area: 'students', owner: s.id, files: fileScope });
+        const att = await saveFile(f, { area: 'students', owner: s.id, files: fileScope, preserveOriginal: app.env === 'webos' });
         store.patch('students', s.id, (cur) => ({ ...cur, documents: [...(cur.documents || []), att] }));
         toast(`${f.name} uploaded`);
       } catch (err) {

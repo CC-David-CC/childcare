@@ -8,7 +8,7 @@ import { personName, colorFor } from '../core/format.js';
 import { formatMoney } from '../core/money.js';
 import { TYPE, describe } from '../core/activities.js';
 import { formatTime, formatDate, addDays, relativeDay, parseISODate } from '../core/dates.js';
-import { fileUrl } from '../files.js';
+import { fileUrl, isImage } from '../files.js';
 
 export const money = (c) => formatMoney(c, app.settings().currency);
 
@@ -47,7 +47,7 @@ export function lazyImage(att, { thumb = true, ref, id, alt = '', cls = '' } = {
 
 // Types a browser tab shows without running anything. A file's object URL
 // belongs to the app's origin, so an HTML or SVG document opened in a tab
-// would run its scripts with the signed-in Puter session.
+// could run its scripts in that origin.
 const VIEWABLE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'application/pdf']);
 
 /** Open a photo or PDF in a new tab; download anything else. */
@@ -198,7 +198,7 @@ export function openLightbox(media, start = 0, { ref, id } = {}) {
     counter.textContent = media.length > 1 ? `${i + 1} of ${media.length}` : '';
     img.removeAttribute('src');
     img.alt = m.name || 'Photo';
-    fileUrl(m, { ref, id })
+    fileUrl(m, { ref, id, thumb: Boolean(m.thumb && !isImage(m.type)) })
       .then((url) => (img.src = url))
       .catch(() => (img.alt = 'This photo could not be loaded.'));
   }

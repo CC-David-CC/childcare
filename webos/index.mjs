@@ -1,9 +1,88 @@
 import {mountBinaryStudio} from './binary-studio.mjs';
 import manifest from './app.json' with {type:'json'};
 
+function installPickupHistory(view, context, signal) {
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.textContent = 'Pickup decisions';
+  view.element.querySelector('.binary-studio-tools').append(open);
+  open.onclick = () => {
+    if (view.element.querySelector('.childcare-pickup-decisions')) return;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'childcare-pickup-decisions';
+    dialog.setAttribute('aria-label', 'Pickup decisions');
+    dialog.style.cssText = 'max-width:90vw;max-height:85dvh;overflow:auto';
+    const title = document.createElement('h2');
+    title.textContent = 'Pickup decisions';
+    const day = document.createElement('input');
+    day.type = 'date';
+    day.value = new Date().toISOString().slice(0, 10);
+    const label = document.createElement('label');
+    label.append('Attendance day ', day);
+    const status = document.createElement('p');
+    status.setAttribute('role', 'status');
+    const list = document.createElement('ul');
+    const show = document.createElement('button');
+    show.type = 'button';
+    show.textContent = 'Show accepted decisions';
+    show.onclick = async () => {
+      const opened = view.inspect();
+      list.replaceChildren();
+      if (opened.dirty || !opened.path || !opened.acceptedRevision || !day.value) {
+        status.textContent = 'Open a saved register and choose an attendance day.';
+        return;
+      }
+      show.disabled = day.disabled = true;
+      status.textContent = 'Loading accepted decisions';
+      try {
+        const {decisions} = await context.files.request('pickup-status', {resource:manifest.id,
+          path:opened.path, revision:opened.acceptedRevision, day:day.value});
+        if (!dialog.open) return;
+        for (const row of decisions) {
+          const item = document.createElement('li');
+          const actor = row.source === 'recorded' ? 'Recorded by ' : 'Imported by ';
+          item.textContent = [row.center, row.child, 'Pickup by '+row.pickup, actor+row.recordedBy, 'Revision '+row.revision].join(' · ');
+          list.append(item);
+        }
+        status.textContent = decisions.length ? decisions.length+' accepted pickup decisions' : 'No accepted pickup decisions on that day.';
+      } catch (error) {
+        if (dialog.open) status.textContent = error.status === 409 ? 'Reopen the current register to review its decisions.' : error.message;
+      } finally { show.disabled = day.disabled = false; }
+    };
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = 'Close';
+    close.onclick = () => dialog.close();
+    const abort = () => dialog.close();
+    dialog.onclose = () => {
+      signal.removeEventListener('abort', abort);
+      dialog.remove();
+      if (!signal.aborted) open.focus();
+    };
+    signal.addEventListener('abort', abort, {once:true});
+    dialog.append(title, label, ' ', show, status, list, close);
+    view.element.append(dialog);
+    dialog.showModal();
+  };
+}
+
 export function mount(host) {
-  return mountBinaryStudio(host, {
+  const view = mountBinaryStudio(host, {
     name:manifest.name, extension:manifest.extension, openExtensions:[manifest.extension],
     browserSession:true, scopedStorage:true,
   });
+  if (host.session().public.kind !== 'registered') return view;
+  const controller = new AbortController();
+  const dispose = view.dispose;
+  view.dispose = () => { controller.abort(); dispose(); };
+  view.ready.then(async () => {
+    const context = await host.storage.workspaceFileContext();
+    if (!context.valid() || controller.signal.aborted) return;
+    const { installTeamProjects } = await import('./team-projects.mjs');
+    await installTeamProjects(view, context, controller.signal, manifest);
+    if (!controller.signal.aborted) installPickupHistory(view, context, controller.signal);
+  }).catch(error => {
+    if (!controller.signal.aborted && ![403, 404].includes(error.status)) console.warn('Childcare team controls unavailable.', error.message);
+  });
+  return view;
 }

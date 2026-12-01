@@ -1,0 +1,203 @@
+"""Childcare register replay through the non-owner WebOS Files database role."""
+from contextlib import contextmanager
+from copy import deepcopy
+from hashlib import sha256
+import base64
+import json
+import secrets
+import time
+from uuid import uuid4
+
+import psycopg
+
+
+def replay(database, starter, reference):
+    if not database.startswith('webos_qa_childcare'):
+        raise ValueError('Use an isolated Childcare database')
+    checks=[]
+    with psycopg.connect(dbname=database) as db:
+        sql=db.execute
+        sql("SET LOCAL statement_timeout='65s'")
+        epochs=sql('SELECT t.epoch::text,a.epoch::text FROM webos_files.tree_authority t '
+                   'CROSS JOIN webos_files.admission_authority a').fetchone()
+
+        def check(label,result):
+            assert result,label
+            checks.append(label)
+
+        def account(*previews):
+            subject,sid='user:'+str(uuid4()),str(uuid4())
+            x,y=(secrets.token_urlsafe(32) for _ in range(2))
+            sql('INSERT INTO webos_identity.account(subject,username,password_hash,created) VALUES(%s,%s,%s,1)',
+                (subject,'qachildcare'+uuid4().hex[:12],'unusable'))
+            sql('INSERT INTO webos_identity.registered_session VALUES(%s,%s,%s,0,%s,%s,%s)',
+                (secrets.token_urlsafe(32),sid,subject,int(time.time())+1600,x,y))
+            sql('INSERT INTO webos_teams.enrolled VALUES(%s)',(subject,))
+            for app in previews:
+                sql('INSERT INTO webos_files.app_preview VALUES(%s,%s)',(app,subject))
+            return subject,sid,x,y,*epochs
+
+        @contextmanager
+        def session(identity):
+            with db.transaction():
+                sql('SET LOCAL ROLE webos_live_files')
+                assert sql('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user').fetchone()==(False,False)
+                for key,value in zip(('subject','session','key_x','key_y','tree_epoch','admission_epoch'),identity,strict=True):
+                    sql('SELECT set_config(%s,%s,true)',('webos_files.'+key,value))
+                if sql('SELECT webos_files.open_home()').fetchone()==('pending',):
+                    sql("SELECT webos_files.finish_tree_home(ARRAY['Documents'])")
+                yield
+                sql('RESET ROLE')
+
+        def ref(row):
+            return f'{row[0]}.{row[1]}'
+
+        def save(path,document,prior=None):
+            body=json.dumps(document,ensure_ascii=False).encode()
+            return sql('SELECT * FROM webos_files.accept_transfer(%s,%s,%s,%s,%s)',
+                       ([path],prior[2] if prior else None,body,sha256(body).hexdigest(),ref(prior) if prior else None)).fetchone()
+
+        def opened(path,row):
+            binary,=sql('SELECT webos_files.open_generated(%s,%s,%s)',([path],row[0],row[1])).fetchone()
+            assert row[2]==sha256(binary).hexdigest() and row[3]==len(binary)
+            return json.loads(binary)
+
+        def reject(label,code,operation):
+            try:
+                with db.transaction():
+                    operation()
+            except psycopg.Error as error:
+                assert error.sqlstate==code,(label,error.sqlstate,str(error))
+            else:
+                raise AssertionError(label)
+            checks.append(label)
+
+        manager=account('childcare')
+        worker=account('childcare')
+        ordinary=account()
+        path='Willow register.childcare'
+        copy='Front desk copy.childcare'
+        team=uuid4()
+        lesson='attendance:2026-12-09'
+        report=deepcopy(reference)
+        student=report['collections']['students'][0]
+        guardian=report['collections']['guardians'][0]
+        slip=student['documents'][0]
+        events=report['collections'][lesson][0]['events']
+        events[1].update(pickupId='frontdesk-pickup',pickupGuardianId=guardian['id'])
+        draft=deepcopy(report)
+        draft['collections'][lesson][0]['events'].pop()
+
+        def latest(name):
+            return sql('SELECT * FROM webos_files.file_info(%s)',([name],)).fetchone()
+
+        def decisions(name, row):
+            return sql('SELECT webos_childcare.pickup_status(%s,%s,%s::date)',([name],ref(row),'2026-12-09')).fetchone()[0]
+
+        with session(manager):
+            first=save(path,starter)
+            check('Starter import opens as a generated file under the Files runtime role',
+                  first[4] and opened(path,first)==starter)
+            original=save('Read the original reference.childcare',reference)
+            check('A legacy reference with a known approved pickup reopens exactly',
+                  opened('Read the original reference.childcare',original)==reference)
+            check('Portable history shows the importer rather than asserting a new decision',
+                  decisions('Read the original reference.childcare',original)[0]['source']=='imported')
+            base=save(path,draft,first)
+            check('Open attendance and the exact pickup slip round trip',opened(path,base)==draft)
+            invalid=deepcopy(report)
+            invalid['collections']['guardians'][0]['canPickup']=False
+            reject('A file import cannot record an unapproved pickup','42501',lambda:save('Unapproved pickup.childcare',invalid))
+            reject('A signed overwrite cannot record an unapproved pickup','42501',lambda:save(path,invalid,base))
+            invalid=deepcopy(report)
+            invalid['collections'][lesson][0]['events'][1]['pickupGuardianId']='outside-guardian'
+            reject('A known display name supplies no pickup authority','42501',lambda:save(path,invalid,base))
+            invalid=deepcopy(report)
+            invalid['collections'][lesson][0]['events'][1]['at']='07:59'
+            reject('A checkout cannot run before the matching check-in','22023',lambda:save(path,invalid,base))
+            reject('Stale write preserves the current sign-in','WF409',lambda:save(path,starter,first))
+            sql('SELECT webos_teams.create_business(%s,%s)',(team,'Willow fictional childcare'))
+            sql('SELECT webos_teams.set_worker(%s,%s,true)',(team,worker[0]))
+            sql("SELECT webos_teams.share_document('childcare',%s,%s,%s,%s,'edit')",(team,[path],ref(base),worker[0]))
+
+        with session(worker):
+            reject('Known manager file identity cannot open it directly','WF409',lambda:opened(path,base))
+            reject('Worker cannot look up pickup decisions by guessing the manager path and revision','WF404',lambda:decisions(path,base))
+            project=sql("SELECT project FROM webos_teams.documents('childcare') WHERE business=%s",(team,)).fetchone()[0]
+            sql("SELECT webos_teams.take_document('childcare',%s,%s,%s,%s)",(team,project,copy,uuid4()))
+            taken=latest(copy)
+            check('An explicit grant provides a separate working copy',opened(copy,taken)==draft)
+
+            def submit(info, owner_base=base):
+                return sql("SELECT webos_teams.submit_document('childcare',%s,%s,%s,%s,%s)",
+                           (team,project,[copy],ref(info),ref(owner_base))).fetchone()[0]
+
+            unauthorized=deepcopy(draft)
+            unauthorized['collections']['guardians'].append(dict(guardian,id='unapproved-alternate',firstName='Alternate'))
+            worker_edit=save(copy,unauthorized,taken)
+            reject('Worker cannot create a pickup authorization in the shared register','42501',lambda:submit(worker_edit))
+            finished=save(copy,report,worker_edit)
+            check('Worker can submit a pickup approved by the manager',submit(finished)!=ref(base))
+            worker_report=opened(copy,finished)
+            check('Working copy preserved the authorized person and correction reason',worker_report==report)
+
+        with session(manager):
+            done=latest(path)
+            check('Manager reopens the same accepted pickup and signed evidence',opened(path,done)==report)
+            proof=decisions(path,done)
+            check('The saved register exposes the signed worker and exact accepted decision',len(proof)==1
+                  and proof[0]['source']=='recorded' and proof[0]['actor']==worker[0]
+                  and proof[0]['revision']==ref(done) and proof[0]['pickup']=='Rowan Elm' and proof[0]['child']=='Robin Elm')
+            reject('A stale open cannot read decisions as a newer register','WF409',lambda:decisions(path,base))
+            invalid=deepcopy(report)
+            invalid['collections'][lesson][0]['events'][1]['at']='16:31'
+            reject('An accepted pickup decision is immutable','WF409',lambda:save(path,invalid,done))
+            reject('An accepted checkout cannot be removed by restoring the draft','WF409',lambda:save(path,draft,done))
+            invalid=deepcopy(report)
+            invalid['files'][slip['path']]=base64.b64encode(b'x'*slip['size']).decode()
+            reject('A reference path cannot replace the original signed slip','WF409',lambda:save(path,invalid,done))
+            sql('SELECT webos_teams.set_worker(%s,%s,false)',(team,worker[0]))
+            revoked=deepcopy(report)
+            revoked['collections']['guardians'][0]['canPickup']=False
+            new=save(path,revoked,done)
+            check('Revocation leaves the historical pickup visible with its original person',opened(path,new)==revoked)
+            invalid=deepcopy(revoked)
+            invalid['collections'][lesson][0]['events'].extend([{'type':'in','at':'16:40'},
+                {'type':'out','at':'17:00','person':events[1]['person'],'pickupId':'after-revocation','pickupGuardianId':guardian['id']}])
+            reject('Current revocation prevents a later checkout for the same person','42501',lambda:save(path,invalid,new))
+            reject('Files runtime cannot query the raw Childcare tables','42501',lambda:sql('SELECT * FROM webos_childcare.pickup_decision'))
+            london=deepcopy(starter)
+            london['center']={'id':'london','name':'London fixture','zone':'Europe/London'}
+            london['settings']['currency']='GBP'
+            london['collections']['plans']=[dict(id='careplan',name='Weekly',amountCents=7955)]
+            tokyo={key:deepcopy(london[key]) for key in ('format','settings','collections','files')}
+            tokyo['settings']['currency']='JPY'
+            tokyo['collections']['plans'][0]['amountCents']=800000
+            london['centers']=[dict(center={'id':'tokyo','name':'Tokyo fixture','zone':'Asia/Tokyo'},document=tokyo)]
+            other='Two childcare centers.childcare'
+            region=save(other,london)
+            check('Independent London and Tokyo settings and amounts reconstruct',opened(other,region)==london)
+            wrong=deepcopy(london)
+            wrong['centers'][0]['document']['collections']['plans'][0]['amountCents']+=1
+            reject('A fractional yen is refused','22023',lambda:save(other,wrong,region))
+
+        with session(worker):
+            check('Revoked worker keeps the delivered copy and sees no active project',
+                  opened(copy,finished)==report and sql("SELECT count(*) FROM webos_teams.documents('childcare') WHERE business=%s",(team,)).fetchone()==(0,))
+            reject('A removed worker cannot submit again','42501',lambda:submit(finished,new))
+        with session(ordinary):
+            reject('An ordinary account cannot import a protected register','42501',lambda:save('Unenrolled.childcare',starter))
+
+        check('The database registers the signed worker on the accepted childcare revision',sql(
+            'SELECT p.student,p.guardian,p.source,r.actor FROM webos_childcare.pickup_decision p '
+            'JOIN webos_files.revision r ON (r.subject,r.id,r.ordinal)=(p.subject,p.item,p.revision) '
+            'WHERE (p.subject,p.item)=(%s,%s)',(manager[0],done[0])).fetchall()==[(student['id'],guardian['id'],'recorded',worker[0])])
+        check('The original uploaded slip is present byte for byte',sql(
+            'SELECT c.bytes FROM webos_childcare.attachment a JOIN webos_files.content c ON c.digest=a.digest '
+            'WHERE (a.subject,a.item,a.center,a.path)=(%s,%s,%s,%s)',
+            (manager[0],done[0],'@primary',slip['path'])).fetchone()==(base64.b64decode(reference['files'][slip['path']]),))
+        check('Administrative revisions store no serialized register copies',sql(
+            "SELECT count(*) FROM webos_files.revision r JOIN webos_files.content c USING(digest) WHERE r.subject=%s AND r.codec='childcare/1-json-1'",
+            (manager[0],)).fetchone()==(0,))
+        db.rollback()
+    return {'count':len(checks),'checks':checks}

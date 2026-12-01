@@ -2,7 +2,9 @@
 
 Keep enrolment, attendance, room, staff, activity, and tuition records in one register. Open **Office → Childcare**, add a child, and record attendance for the day.
 
-Save an editable `.childcare` project in **My files**. Reopen it from Files to view the register and its documents and photos. Signed-in registers belong to the WebOS workspace. Anon registers are temporary within the guest session.
+Save an editable `.childcare` project in **My files**. Signed-in saves record the accepted edition in PostgreSQL. Opening or exporting it generates the editable file, including the original uploaded documents and photos. Anon registers are temporary within the guest session.
+
+Add approved pickups on a child’s **Family** tab. During checkout, choose a person from that list. WebOS keeps the child checked in if the person has no approval for that child. A signed-in front-desk worker can submit the pickup through an explicitly shared register. Use **Pickup decisions** on a saved register to see who submitted the accepted decision and which revision recorded it.
 
 Name the default register and add centers in the center bar. Each center keeps its own enrolments, attendance, tuition ledger, attachments, currency, and calendar. Use Center report to review attendance and recorded tuition amounts across centers. The whole register remains in one editable file.
 

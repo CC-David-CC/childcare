@@ -44,6 +44,17 @@ describe('preparePhoto', () => {
 });
 
 describe('saveFile', () => {
+  it('keeps the exact hosted photo and stores its preview separately', async () => {
+    fakeCanvas(300_000);
+    const { saveFile, projectFile } = await import('../src/files.js');
+    const photo = new File([new Uint8Array(200_000).fill(19)], 'IMG_0002.HEIC', { type: 'image/heic' });
+    const files = new Map();
+    const att = await saveFile(photo, { area:'students', owner:'fixture', files, preserveOriginal:true });
+    expect(att.name).toBe(photo.name);
+    expect(await projectFile(att.path, files)).toBe(photo);
+    expect((await projectFile(att.thumb, files)).type).toBe('image/jpeg');
+  });
+
   it('names a converted HEIC photo .jpg', async () => {
     fakeCanvas(300_000);
     const { saveFile } = await import('../src/files.js');

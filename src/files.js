@@ -25,10 +25,17 @@ async function drawScaled(bmp, edge, type, quality) {
 }
 
 /** Resize a photo and make its thumbnail. Non-photos pass through. */
-export async function preparePhoto(file) {
+export async function preparePhoto(file, preserveOriginal = false) {
   if (!/^image\/(png|jpe?g|webp|heic|heif|avif)$/i.test(file.type) || typeof createImageBitmap !== 'function') return { blob: file };
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    if (preserveOriginal) {
+      try {
+        const thumb = Math.max(bmp.width, bmp.height) > THUMB_EDGE || !isImage(file.type)
+          ? await drawScaled(bmp, THUMB_EDGE, 'image/jpeg', 0.78) : null;
+        return { blob: file, thumb: thumb?.blob || null, w: bmp.width, h: bmp.height };
+      } finally { bmp.close?.(); }
+    }
     const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
     const big = Math.max(bmp.width, bmp.height) > MAX_EDGE || file.size > 1.5 * 1024 * 1024 || !/png|jpe?g|webp/i.test(file.type) ? await drawScaled(bmp, MAX_EDGE, type, 0.85) : { blob: file, w: bmp.width, h: bmp.height };
     const thumb = Math.max(bmp.width, bmp.height) > THUMB_EDGE ? await drawScaled(bmp, THUMB_EDGE, 'image/jpeg', 0.78) : null;
@@ -54,9 +61,9 @@ export function currentProjectFiles() {
  * Upload one File under area/owner. Resolves the attachment reference.
  * area: 'media' (activity photos; owner = month), 'students', 'messages', 'staff', 'school'.
  */
-export async function saveFile(file, { area, owner, files = memory }) {
+export async function saveFile(file, { area, owner, files = memory, preserveOriginal = false }) {
   if (file.size > MAX_BYTES) throw new Error(`${file.name} is larger than 25 MB.`);
-  const { blob, thumb, w, h } = await preparePhoto(file);
+  const { blob, thumb, w, h } = await preparePhoto(file, preserveOriginal);
   const id = newId();
   // A photo converted to JPEG gets a name that says so.
   const name = blob !== file && blob.type === 'image/jpeg' && !/\.jpe?g$/i.test(file.name) ? `${String(file.name || 'photo').replace(/\.[^.]*$/, '')}.jpg` : file.name;

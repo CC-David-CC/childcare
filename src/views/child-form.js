@@ -164,7 +164,7 @@ export function render(ctx) {
       if (photoFile) {
         try {
           rec.id ||= (await import('../core/ids.js')).newId();
-          rec.photo = await saveFile(photoFile, { area: 'students', owner: rec.id });
+          rec.photo = await saveFile(photoFile, { area: 'students', owner: rec.id, preserveOriginal: app.env === 'webos' });
         } catch (err) {
           toast(err.message || 'The photo could not be uploaded.', { type: 'error' });
         }

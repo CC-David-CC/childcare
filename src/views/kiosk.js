@@ -172,8 +172,15 @@ export function render(ctx) {
               onClick: () => {
                 if (Date.now() - (lastTap.get(s.id) || 0) < REPEAT_TAP_MS) return;
                 lastTap.set(s.id, Date.now());
-                if (inNow) checkOut(store, day, s.id, { at: app.nowHHMM(), by: 'Kiosk', person: personName(who) });
-                else checkIn(store, day, s.id, { roomId, at: app.nowHHMM(), by: 'Kiosk', person: personName(who) });
+                const person = personName(who);
+                try {
+                  if (inNow) checkOut(store, day, s.id, { at: app.nowHHMM(), by: 'Kiosk', person,
+                    guardianId: who.id, requireApproved: app.env === 'webos' });
+                  else checkIn(store, day, s.id, { roomId, at: app.nowHHMM(), by: 'Kiosk', person });
+                } catch (error) {
+                  toast(error.message, { type: 'error' });
+                  return;
+                }
                 toast(inNow ? `${firstName(s)} checked out. See you soon!` : `${firstName(s)} checked in. Have a great day!`);
                 bump();
               },

@@ -39,6 +39,30 @@ afterEach(() => {
 });
 
 describe('check-in board', () => {
+  it('WebOS keeps a child checked in when someone outside the approved list is entered', async () => {
+    const page = await openBoard();
+    const originalEnvironment = app.env;
+    app.env = 'webos';
+    try {
+      const day = app.today();
+      checkIn(store, day, 's1', { roomId: 'r1', at: '00:00' });
+      await settle();
+      byText(page, '.checkin-row', 'Ava').querySelector('button.checkout').click();
+      const other = document.querySelector('dialog input[placeholder="Name of the person picking up"]');
+      other.value = 'Unlisted adult';
+      other.dispatchEvent(new Event('input', { bubbles: true }));
+      const submit = byText(document, 'dialog .dialog-foot button', 'Check out');
+      submit.click();
+      const record = () => store.get(attendanceName(day), studentRecordId('s1'));
+      expect(statusOf(record())).toBe('in');
+      expect(record().events).toHaveLength(1);
+      expect(document.querySelector('dialog [role=alert]').textContent).toMatch(/approved pickup/);
+      document.querySelector('dialog [data-guardian=g2]').click();
+      submit.click();
+      expect(record().events.at(-1)).toMatchObject({type:'out',person:'Leo Chen',pickupGuardianId:'g2',pickupId:expect.any(String)});
+    } finally { app.env = originalEnvironment; }
+  });
+
   it('a board left open overnight records the morning check-ins on the new day', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     vi.setSystemTime(new Date(2026, 9, 12, 23, 58));

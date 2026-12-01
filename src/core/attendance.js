@@ -13,6 +13,9 @@
  */
 import { partition } from './keys.js';
 import { timeToMinutes } from './dates.js';
+import { personName } from './format.js';
+import { newId } from './ids.js';
+import { pickupPeople } from './people.js';
 
 export const attendanceName = (day) => partition('attendance', day);
 export const studentRecordId = (studentId) => `s-${studentId}`;
@@ -89,15 +92,26 @@ export function checkIn(store, day, studentId, { roomId, at = nowHHMM(), by = ''
   });
 }
 
-export function checkOut(store, day, studentId, { at = nowHHMM(), by = '', person = '', note = '' } = {}) {
+function approvedPickup(store, studentId, record, at, guardianId) {
+  const guardian = pickupPeople(store.all('guardians'), studentId).find(person => person.id === guardianId);
+  if (!guardian) throw new Error('Choose an approved pickup for this child. The child is still checked in.');
+  if (statusOf(record) !== 'in') throw new Error('There is no open check-in for this child.');
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(at) || record.events.some(event => at < event.at)) {
+    throw new Error('Enter a checkout time at or after the last attendance event.');
+  }
+  return { person: personName(guardian), pickupGuardianId: guardian.id, pickupId: newId() };
+}
+
+export function checkOut(store, day, studentId, { at = nowHHMM(), by = '', person = '', note = '', guardianId, requireApproved = false } = {}) {
   return upsert(store, day, studentRecordId(studentId), { kind: 'student', studentId }, (r) => {
-    r.events.push(clean({ type: 'out', at, roomId: currentRoom(r) || r.roomId, by, person, note }));
+    const pickup = requireApproved ? approvedPickup(store, studentId, r, at, guardianId) : { person };
+    r.events.push(clean({ type: 'out', at, roomId: currentRoom(r) || r.roomId, by, note, ...pickup }));
   });
 }
 
 /** Close an unfinished historical visit and keep the audit details with its pickup. */
 export function recordMissedCheckout(store, day, studentId, {
-  at, by = '', person = '', note = '', reason = '', recordedAt = new Date().toISOString(),
+  at, by = '', person = '', note = '', reason = '', recordedAt = new Date().toISOString(), guardianId, requireApproved = false,
 } = {}) {
   const id = studentRecordId(studentId);
   const name = attendanceName(day);
@@ -107,12 +121,14 @@ export function recordMissedCheckout(store, day, studentId, {
     throw new Error('Enter the actual checkout time.');
   }
   if (record.events.some((event) => at < event.at)) throw new Error('Checkout cannot be earlier than another attendance event.');
-  if (typeof person !== 'string' || !person.trim()) throw new Error('Record who picked up the child.');
+  const pickup = requireApproved ? approvedPickup(store, studentId, record, at, guardianId)
+    : { person: typeof person === 'string' ? person.trim() : '' };
+  if (!pickup.person) throw new Error('Record who picked up the child.');
   if (typeof reason !== 'string' || !reason.trim()) throw new Error('Enter a reason for the correction.');
 
   const next = structuredClone(record);
   next.events.push(clean({
-    type: 'out', at, by, person: person.trim(), note,
+    type: 'out', at, by, note, ...pickup,
     roomId: currentRoom(next) || next.roomId,
     correction: { recordedAt, reason: reason.trim() },
   }));

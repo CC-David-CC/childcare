@@ -24,6 +24,99 @@ const STATUS_FILTERS = [
   { id: 'out', label: 'Gone home' },
 ];
 
+/** Check out, confirming who is picking up from the approved list. */
+export function openCheckout(s, attendanceDay, onUndo) {
+  const store = app.store;
+  const requireApproved = app.env === 'webos';
+  const historical = attendanceDay < app.today();
+  const people = pickupPeople(store.all('guardians'), s.id);
+  let guardianId = '';
+  const time = textInput({ type: 'time', value: historical ? '' : app.nowHHMM() });
+  const other = textInput({ placeholder: 'Name of the person picking up' });
+  const reason = textarea({ rows: 2, placeholder: 'Why was the checkout recorded later?' });
+  const error = h('p.notice.warning', { role: 'alert', hidden: true });
+  const choose = (id) => ((guardianId = id), (other.value = ''), draw());
+  // The options are updated in place, so the chosen one keeps focus; arrow
+  // keys move between them as in any radio group.
+  const options = people.map((g) =>
+    h(
+      'button.pickup-option',
+      { type: 'button', role: 'radio', dataset: { guardian: g.id }, onClick: () => choose(g.id) },
+      h('span.avatar.sm', { style: { '--av': '#55606e' }, 'aria-hidden': 'true' }, (g.firstName || '?')[0]),
+      h('span.grow', h('span.person-name', personName(g)), h('span.person-sub', g.relation || 'Approved pickup')),
+      icon('circle', 18),
+    ),
+  );
+  const list = h('div.pickup-list', { role: 'radiogroup', 'aria-label': 'Picked up by' }, options);
+  const draw = () => {
+    const current = options.find((b) => b.dataset.guardian === guardianId) || options[0];
+    for (const b of options) {
+      const on = b.dataset.guardian === guardianId;
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = b === current ? 0 : -1;
+      b.lastChild.replaceWith(icon(on ? 'circle-check' : 'circle', 18));
+    }
+  };
+  list.addEventListener('keydown', (e) => {
+    const i = options.indexOf(document.activeElement);
+    const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+    if (i < 0 || !step) return;
+    e.preventDefault();
+    const next = options[(i + step + options.length) % options.length];
+    next.focus();
+    choose(next.dataset.guardian);
+  });
+  draw();
+  other.addEventListener('input', () => {
+    if (other.value.trim()) {
+      guardianId = '';
+      draw();
+    }
+  });
+  openDialog({
+    title: historical ? `Record missed checkout for ${personName(s)}` : `Check out ${personName(s)}`,
+    size: 'narrow',
+    initialFocus: people.length ? '.pickup-option' : null,
+    body: h(
+      'div.stack',
+      people.length ? h('div.field', h('span.field-label', 'Picked up by'), list) : h('p.notice.warning', icon('warning', 16), h('span', 'No approved pickups on file for this child.')),
+      field(people.length ? 'Someone else' : 'Picked up by', other, { hint: requireApproved ? 'Only an approved pickup can check out this child.' : people.length ? 'Check their ID: they are not on the approved list.' : 'Add approved pickups on the child\'s Family tab.' }),
+      field(historical ? 'Actual checkout time' : 'Time', time),
+      historical ? field('Correction reason', reason) : null,
+      error,
+    ),
+    footer: ({ close }) => [
+      h('button.btn', { type: 'button', onClick: () => close() }, 'Cancel'),
+      h(
+        'button.btn.primary',
+        {
+          type: 'button',
+          onClick: () => {
+            const selected = people.find(guardian => guardian.id === guardianId);
+            const person = selected ? personName(selected) : other.value.trim();
+            const details = { at: time.value, by: myName(), person, guardianId, requireApproved,
+              note: !selected && person ? 'Not on the approved pickup list' : '' };
+            try {
+              if (historical) {
+                recordMissedCheckout(store, attendanceDay, s.id, { ...details, reason: reason.value });
+                toast(`Missed checkout recorded for ${personName(s)}`);
+              } else {
+                const rec = checkOut(store, attendanceDay, s.id, { ...details, at: time.value || app.nowHHMM() });
+                toast(`${personName(s)} checked out`, !requireApproved && onUndo ? { action: { label: 'Undo', run: onUndo(attendanceDay, rec) } } : {});
+              }
+              close();
+            } catch (failure) {
+              error.hidden = false;
+              error.textContent = failure.message;
+            }
+          },
+        },
+        historical ? 'Save checkout correction' : 'Check out',
+      ),
+    ],
+  });
+}
+
 export function render(ctx) {
   const store = app.store;
   let day = ctx.query.date || app.today();
@@ -115,7 +208,7 @@ export function render(ctx) {
           { role: 'region', 'aria-label': 'Selected children' },
           h('strong', `${selected.size} selected`),
           h('button.btn.sm', { type: 'button', onClick: () => bulkCheckIn([...selected]) }, icon('log-in', 15), 'Check in'),
-          day === app.today() ? h('button.btn.sm', { type: 'button', onClick: () => bulkCheckOut([...selected]) }, icon('log-out', 15), 'Check out') : null,
+          day === app.today() && app.env !== 'webos' ? h('button.btn.sm', { type: 'button', onClick: () => bulkCheckOut([...selected]) }, icon('log-out', 15), 'Check out') : null,
           h('button.btn.sm', { type: 'button', onClick: () => import('./log.js').then((m) => m.openLogActivity({ studentIds: [...selected], day })) }, icon('notebook-pen', 15), 'Log activity'),
           h('span.spacer'),
           h('button.btn.sm.ghost', { type: 'button', onClick: () => (selected.clear(), body.redraw()) }, 'Clear'),
@@ -164,7 +257,7 @@ export function render(ctx) {
       actions.push(h('button.btn.checkin', { type: 'button', dataset: { key: `act-${s.id}` }, onClick: () => doCheckIn(s, roomId) }, icon('log-in', 16), 'Check in'));
       if (state === 'none') actions.push(h('button.btn.ghost.hide-mobile', { type: 'button', onClick: () => absentDialog(s, rec) }, 'Absent'));
     } else if (state === 'in') {
-      actions.push(h('button.btn.checkout', { type: 'button', dataset: { key: `act-${s.id}` }, onClick: () => checkOutDialog(s) }, icon('log-out', 16), day < app.today() ? 'Record missed checkout' : 'Check out'));
+      actions.push(h('button.btn.checkout', { type: 'button', dataset: { key: `act-${s.id}` }, onClick: () => openCheckout(s, day, undoer) }, icon('log-out', 16), day < app.today() ? 'Record missed checkout' : 'Check out'));
     } else if (state === 'out') {
       actions.push(h('button.btn.ghost', { type: 'button', dataset: { key: `act-${s.id}` }, onClick: () => doCheckIn(s, roomId) }, 'Check in again'));
     }
@@ -285,96 +378,6 @@ export function render(ctx) {
     });
   }
 
-  /** Check out, confirming who is picking up from the approved list. */
-  function checkOutDialog(s) {
-    const attendanceDay = day;
-    const historical = attendanceDay < app.today();
-    const people = pickupPeople(store.all('guardians'), s.id);
-    let person = '';
-    const time = textInput({ type: 'time', value: historical ? '' : app.nowHHMM() });
-    const other = textInput({ placeholder: 'Name of the person picking up' });
-    const reason = textarea({ rows: 2, placeholder: 'Why was the checkout recorded later?' });
-    const error = h('p.notice.warning', { role: 'alert', hidden: true });
-    const choose = (name) => ((person = name), (other.value = ''), draw());
-    // The options are updated in place, so the chosen one keeps focus; arrow
-    // keys move between them as in any radio group.
-    const options = people.map((g) =>
-      h(
-        'button.pickup-option',
-        { type: 'button', role: 'radio', dataset: { person: personName(g) }, onClick: () => choose(personName(g)) },
-        h('span.avatar.sm', { style: { '--av': '#55606e' }, 'aria-hidden': 'true' }, (g.firstName || '?')[0]),
-        h('span.grow', h('span.person-name', personName(g)), h('span.person-sub', g.relation || 'Approved pickup')),
-        icon('circle', 18),
-      ),
-    );
-    const list = h('div.pickup-list', { role: 'radiogroup', 'aria-label': 'Picked up by' }, options);
-    const draw = () => {
-      const current = options.find((b) => b.dataset.person === person) || options[0];
-      for (const b of options) {
-        const on = b.dataset.person === person;
-        b.setAttribute('aria-checked', String(on));
-        b.tabIndex = b === current ? 0 : -1;
-        b.lastChild.replaceWith(icon(on ? 'circle-check' : 'circle', 18));
-      }
-    };
-    list.addEventListener('keydown', (e) => {
-      const i = options.indexOf(document.activeElement);
-      const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
-      if (i < 0 || !step) return;
-      e.preventDefault();
-      const next = options[(i + step + options.length) % options.length];
-      next.focus();
-      choose(next.dataset.person);
-    });
-    draw();
-    other.addEventListener('input', () => {
-      if (other.value.trim()) {
-        person = '';
-        draw();
-      }
-    });
-    openDialog({
-      title: historical ? `Record missed checkout for ${personName(s)}` : `Check out ${personName(s)}`,
-      size: 'narrow',
-      initialFocus: people.length ? '.pickup-option' : null,
-      body: h(
-        'div.stack',
-        people.length ? h('div.field', h('span.field-label', 'Picked up by'), list) : h('p.notice.warning', icon('warning', 16), h('span', 'No approved pickups on file for this child.')),
-        field(people.length ? 'Someone else' : 'Picked up by', other, { hint: people.length ? 'Check their ID: they are not on the approved list.' : 'Add approved pickups on the child\'s Family tab.' }),
-        field(historical ? 'Actual checkout time' : 'Time', time),
-        historical ? field('Correction reason', reason) : null,
-        error,
-      ),
-      footer: ({ close }) => [
-        h('button.btn', { type: 'button', onClick: () => close() }, 'Cancel'),
-        h(
-          'button.btn.primary',
-          {
-            type: 'button',
-            onClick: () => {
-              const who = person || other.value.trim();
-              const details = { at: time.value, by: myName(), person: who, note: !person && who ? 'Not on the approved pickup list' : '' };
-              try {
-                if (historical) {
-                  recordMissedCheckout(store, attendanceDay, s.id, { ...details, reason: reason.value });
-                  toast(`Missed checkout recorded for ${personName(s)}`);
-                } else {
-                  const rec = checkOut(store, attendanceDay, s.id, { ...details, at: time.value || app.nowHHMM() });
-                  toast(`${personName(s)} checked out`, { action: { label: 'Undo', run: undoer(attendanceDay, rec) } });
-                }
-                close();
-              } catch (failure) {
-                error.hidden = false;
-                error.textContent = failure.message;
-              }
-            },
-          },
-          historical ? 'Save checkout correction' : 'Check out',
-        ),
-      ],
-    });
-  }
-
   function moveDialog(s) {
     const rooms = sortRooms(store.all('rooms'));
     openMenu(
@@ -403,7 +406,8 @@ export function render(ctx) {
       wrap.replaceChildren(
         ...rec.events.map((e, i) => {
           const label = e.type === 'in' ? 'Check in' : e.type === 'out' ? 'Check out' : 'Moved';
-          const t = textInput({ type: 'time', value: e.at, 'aria-label': `${label} time` });
+          const protectedPickup = app.env === 'webos' && rec.kind !== 'staff' && e.type === 'out';
+          const t = textInput({ type: 'time', value: e.at, disabled: protectedPickup, 'aria-label': `${label} time` });
           // Not redrawn: a time field fires change for each part typed, and a
           // redraw would take focus away before the minutes are in.
           t.addEventListener('change', () => {
@@ -414,7 +418,7 @@ export function render(ctx) {
             h('span.event-type', label),
             t,
             h('span.subtle.small.grow', [e.roomId && store.get('rooms', e.roomId)?.name, e.person, e.correction?.reason].filter(Boolean).join(' · ')),
-            h(
+            !protectedPickup && h(
               'button.icon-btn',
               {
                 type: 'button',

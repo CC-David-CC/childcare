@@ -182,7 +182,9 @@ function openForm({ type, studentIds, roomId, day, edit = null }) {
         if (files.length) {
           submitBtn.textContent = 'Uploading photos';
           const uploaded = [];
-          for (const f of files) uploaded.push(await saveFile(f, { area: 'media', owner: day2.slice(0, 7), files: fileScope }));
+          for (const f of files) uploaded.push(await saveFile(f, {
+            area: 'media', owner: day2.slice(0, 7), files: fileScope, preserveOriginal: app.env === 'webos',
+          }));
           // Cancelled while the photos were uploading: nothing is saved.
           if (closed) {
             for (const m of uploaded) deleteFile(m, fileScope).catch(() => {});
