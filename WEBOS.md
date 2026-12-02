@@ -2,7 +2,7 @@
 
 The silo imports src/childcare and the root MIT license from HeyPuter/everything commit 4942b165249ac1bec4109063cee242824877309e. Run npm ci, npm test -- --maxWorkers=2 --testTimeout=30000, and npm run build. Vite packages the local UI modules, icons and Lucide notices. The hosted build starts with an empty register.
 
-The .childcare file carries an app and version identifier, school settings, the upstream collections and their attendance/activity day partitions, and document and photo bytes, including generated thumbnails. The WebOS mount in webos/index.mjs uses Files for named documents and accepted revisions. webos/editor.js calls the viewer's mountJsonProject and projectAttachments helpers. Each load checks collection/partition names, duplicate IDs and attendance references, prepares a new native store and checks file sizes before showing the register. Upstream in-memory storage retains older partitions after a view unloads them. The register supports manual check-in/out, rosters, activity logging, rooms, staff and tuition. Family portal accounts, invitations, sending messages, public family access and payment processing are separate service candidates.
+The .childcare backup carries an app and version identifier, school settings, the upstream collections and their attendance and activity day partitions, and document and photo bytes, including generated thumbnails. The WebOS mount in `webos/index.mjs` uses the viewer's `createAppProjectStore` for signed-in catalog projects and Files for named documents and the guest session. `webos/editor.js` calls the viewer's `mountJsonProject` and `projectAttachments` helpers. Each load checks collection and partition names, duplicate IDs and attendance references, prepares a new native store and checks file sizes before showing the register. Upstream in-memory storage retains older partitions after a view unloads them. The register supports manual check-in and checkout, rosters, activity logging, rooms, staff and tuition. Family portal accounts, invitations, sending messages, public family access and payment processing are separate service candidates.
 
 ## Signed pickup decisions and generated editions
 
@@ -12,9 +12,11 @@ An attachment path within a center identifies its original digest. Attachment vi
 
 A pickup decision is keyed by register, center and decision ID. The database validates the specific guardian and child, preserves the accepted event and takes the signed actor from the accepted Files revision. The receipt shows the child and center from that edition. Workers can record a pickup for a guardian already approved by the owner. Approval changes remain with the register owner. Revocation leaves earlier decisions readable, including an owner’s exact reimport and a copy delivered under a current read grant. An imported historical record identifies the signed importer in Pickup decisions. Live checkout, the child profile and the local kiosk all require the approved guardian path in WebOS.
 
+Catalog and named Files revisions use the same Childcare codec and pickup rules. The current owner and accepted revision are checked before displaying pickup history. **Team projects** applies the existing manager, member and grant checks, and a worker saves a personal copy before submitting a change against the shared base revision. The accepted contribution records the worker’s signed identity. A stale draft stays open for a separate save. Catalog **Download** generates the portable backup on request.
+
 ## Physical phone replay
 
-1. In a disposable account, open Office → Childcare. Add a synthetic child, open Documents, and upload a fixture. Open Check-in, check in that child, and save a .childcare document in My files.
-2. Close the app. In a fresh sign-in open the document from Files and check the child, document and checked-in status. Check out with a fixture pickup name, save and reopen. Confirm the attendance history.
-3. Try Save as against a separate occupied filename with an edit pending. Check the existing file is intact and recover the pending edit.
-4. In a guest tab add a synthetic child and save. Close and reopen from temporary Files. Verify a fresh guest cannot see that file or account files.
+1. Sign in as the designated manager and open **Office → Childcare**. Create a practice register and add a synthetic child, a fixture document and an approved pickup. Check the child in and save.
+2. Share the saved register with the designated front-desk worker. In the worker session, take a personal working copy, try the unauthorized pickup, then record and submit the approved pickup from the saved copy.
+3. Sign in again as the manager. Use **Open** in Childcare to check the accepted register, **Pickup decisions** to verify the authenticated worker and revision, and **Download** for the editable backup.
+4. In a guest tab add a synthetic child and save to temporary Files. Reopen it and verify a fresh guest session cannot see it.

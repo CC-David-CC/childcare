@@ -11,7 +11,7 @@ from uuid import uuid4
 import psycopg
 
 
-def replay(database, starter, reference):
+def replay(database, starter, reference, *, catalog=False):
     if not database.startswith('webos_qa_childcare'):
         raise ValueError('Use an isolated Childcare database')
     checks=[]
@@ -24,6 +24,9 @@ def replay(database, starter, reference):
         def check(label,result):
             assert result,label
             checks.append(label)
+
+        projects={}
+        current_subject=None
 
         def account(*previews):
             subject,sid='user:'+str(uuid4()),str(uuid4())
@@ -39,6 +42,8 @@ def replay(database, starter, reference):
 
         @contextmanager
         def session(identity):
+            nonlocal current_subject
+            current_subject=identity[0]
             with db.transaction():
                 sql('SET LOCAL ROLE webos_live_files')
                 assert sql('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user').fetchone()==(False,False)
@@ -52,13 +57,25 @@ def replay(database, starter, reference):
         def ref(row):
             return f'{row[0]}.{row[1]}'
 
+        def catalog_file(row):
+            item, title, revision, digest, size = row[:5]
+            assert revision.startswith(f'{item}.')
+            projects[current_subject,title]=item
+            return item,int(revision.split('.')[1]),digest,size,True
+
         def save(path,document,prior=None):
             body=json.dumps(document,ensure_ascii=False).encode()
+            if catalog:
+                return catalog_file(sql('SELECT * FROM webos_childcare.save_project(%s,%s,%s,%s)',
+                                  (prior[0] if prior else uuid4(),path,ref(prior) if prior else None,body)).fetchone())
             return sql('SELECT * FROM webos_files.accept_transfer(%s,%s,%s,%s,%s)',
                        ([path],prior[2] if prior else None,body,sha256(body).hexdigest(),ref(prior) if prior else None)).fetchone()
 
         def opened(path,row):
-            binary,=sql('SELECT webos_files.open_generated(%s,%s,%s)',([path],row[0],row[1])).fetchone()
+            if catalog:
+                binary=sql('SELECT * FROM webos_childcare.open_project(%s,%s)',(row[0],ref(row))).fetchone()[5]
+            else:
+                binary,=sql('SELECT webos_files.open_generated(%s,%s,%s)',([path],row[0],row[1])).fetchone()
             assert row[2]==sha256(binary).hexdigest() and row[3]==len(binary)
             return json.loads(binary)
 
@@ -91,10 +108,38 @@ def replay(database, starter, reference):
         draft['collections'][lesson][0]['events'].pop()
 
         def latest(name):
+            if catalog:
+                return catalog_file(sql('SELECT * FROM webos_childcare.open_project(%s,NULL)',
+                                  (projects[current_subject,name],)).fetchone())
             return sql('SELECT * FROM webos_files.file_info(%s)',([name],)).fetchone()
 
         def decisions(name, row):
+            if catalog:
+                return sql('SELECT webos_childcare.project_pickup_status(%s,%s,%s::date)',
+                           (row[0],ref(row),'2026-12-09')).fetchone()[0]
             return sql('SELECT webos_childcare.pickup_status(%s,%s,%s::date)',([name],ref(row),'2026-12-09')).fetchone()[0]
+
+        def share(owner_row, recipient, access):
+            if catalog:
+                return sql("SELECT webos_teams.share_app_document('childcare',%s,%s,%s,%s,%s)",
+                           (team,owner_row[0],ref(owner_row),recipient[0],access)).fetchone()[0]
+            return sql("SELECT webos_teams.share_document('childcare',%s,%s,%s,%s,%s)",
+                       (team,[path],ref(owner_row),recipient[0],access)).fetchone()[0]
+
+        def take(project_id,name):
+            if catalog:
+                item,=sql("SELECT webos_teams.take_app_document('childcare',%s,%s,%s,%s)",
+                          (team,project_id,name,uuid4())).fetchone()
+                projects[current_subject,name]=item
+            else:
+                sql("SELECT webos_teams.take_document('childcare',%s,%s,%s,%s)",(team,project_id,name,uuid4()))
+            return latest(name)
+
+        def sources():
+            query="SELECT project FROM webos_teams.documents('childcare') WHERE business=%s"
+            if catalog:
+                query="SELECT project FROM webos_teams.document_sources('childcare') WHERE business=%s AND catalog"
+            return sql(query,(team,)).fetchall()
 
         with session(manager):
             first=save(path,starter)
@@ -118,19 +163,28 @@ def replay(database, starter, reference):
             invalid['collections'][lesson][0]['events'][1]['at']='07:59'
             reject('A checkout cannot run before the matching check-in','22023',lambda:save(path,invalid,base))
             reject('Stale write preserves the current sign-in','WF409',lambda:save(path,starter,first))
+            if catalog:
+                check('Reports use the accepted saved register, and a new register has no pickup decisions',decisions(path,base)==[])
+                check('Catalog lists the accepted project receipt',
+                      any(row[2]==ref(base) for row in sql('SELECT * FROM webos_childcare.list_projects(NULL)').fetchall()))
+                reject('A catalog save has no named Files entry','WF404',lambda:sql('SELECT webos_files.file_info(%s)',([path],)))
+                reject('Catalog rejects a project from a different app','22023',
+                       lambda:save('Wrong app',{'format':'wiki-backup','settings':{},'collections':{},'files':{}}))
             sql('SELECT webos_teams.create_business(%s,%s)',(team,'Willow fictional childcare'))
             sql('SELECT webos_teams.set_worker(%s,%s,true)',(team,worker[0]))
-            sql("SELECT webos_teams.share_document('childcare',%s,%s,%s,%s,'edit')",(team,[path],ref(base),worker[0]))
+            share(base,worker,'edit')
 
         with session(worker):
-            reject('Known manager file identity cannot open it directly','WF409',lambda:opened(path,base))
+            reject('Known manager register identity cannot open it directly','WF404' if catalog else 'WF409',lambda:opened(path,base))
             reject('Worker cannot look up pickup decisions by guessing the manager path and revision','WF404',lambda:decisions(path,base))
-            project=sql("SELECT project FROM webos_teams.documents('childcare') WHERE business=%s",(team,)).fetchone()[0]
-            sql("SELECT webos_teams.take_document('childcare',%s,%s,%s,%s)",(team,project,copy,uuid4()))
-            taken=latest(copy)
+            [(project,)]=sources()
+            taken=take(project,copy)
             check('An explicit grant provides a separate working copy',opened(copy,taken)==draft)
 
             def submit(info, owner_base=base):
+                if catalog:
+                    return sql("SELECT webos_teams.submit_app_document('childcare',%s,%s,%s,%s,%s)",
+                               (team,project,info[0],ref(info),ref(owner_base))).fetchone()[0]
                 return sql("SELECT webos_teams.submit_document('childcare',%s,%s,%s,%s,%s)",
                            (team,project,[copy],ref(info),ref(owner_base))).fetchone()[0]
 
@@ -139,7 +193,10 @@ def replay(database, starter, reference):
             worker_edit=save(copy,unauthorized,taken)
             reject('Worker cannot create a pickup authorization in the shared register','42501',lambda:submit(worker_edit))
             finished=save(copy,report,worker_edit)
-            check('Worker can submit a pickup approved by the manager',submit(finished)!=ref(base))
+            accepted=submit(finished)
+            check('Worker can submit a pickup approved by the manager',accepted!=ref(base))
+            if catalog:
+                check('Retrying the worker decision returns the same accepted revision',submit(finished)==accepted)
             worker_report=opened(copy,finished)
             check('Working copy preserved the authorized person and correction reason',worker_report==report)
 
@@ -172,12 +229,15 @@ def replay(database, starter, reference):
             altered['collections'][lesson][0]['events'][-1]['at']='16:31'
             reject('An import cannot invent altered pickup history after revocation','42501',lambda:save('Altered history.childcare',altered))
             sql('SELECT webos_teams.set_worker(%s,%s,true)',(team,reviewer[0]))
-            sql("SELECT webos_teams.share_document('childcare',%s,%s,%s,%s,'read')",(team,[path],ref(new),reviewer[0]))
+            share(new,reviewer,'read')
             invalid=deepcopy(revoked)
             invalid['collections'][lesson][0]['events'].extend([{'type':'in','at':'16:40'},
                 {'type':'out','at':'17:00','person':events[1]['person'],'pickupId':'after-revocation','pickupGuardianId':guardian['id']}])
             reject('Current revocation prevents a later checkout for the same person','42501',lambda:save(path,invalid,new))
             reject('Files runtime cannot query the raw Childcare tables','42501',lambda:sql('SELECT * FROM webos_childcare.pickup_decision'))
+            if catalog:
+                reject('Files runtime cannot bypass current project authorization on pickup history','42501',lambda:sql(
+                       'SELECT webos_childcare.pickup_history(%s,%s,%s,%s::date)',(manager[0],new[0],new[1],'2026-12-09')))
             london=deepcopy(starter)
             london['center']={'id':'london','name':'London fixture','zone':'Europe/London'}
             london['settings']['currency']='GBP'
@@ -195,16 +255,17 @@ def replay(database, starter, reference):
 
         with session(worker):
             check('Revoked worker keeps the delivered copy and sees no active project',
-                  opened(copy,finished)==report and sql("SELECT count(*) FROM webos_teams.documents('childcare') WHERE business=%s",(team,)).fetchone()==(0,))
+                  opened(copy,finished)==report and not sources())
             reject('A removed worker cannot submit again','42501',lambda:submit(finished,new))
         with session(ordinary):
             reject('An ordinary account cannot import a protected register','42501',lambda:save('Unenrolled.childcare',starter))
+            if catalog:
+                reject('An ordinary account cannot access catalog pickup history','42501',lambda:decisions(path,done))
         with session(outsider):
             reject('An unrelated enrolled account cannot borrow accepted history','42501',lambda:save('Outside history.childcare',revoked))
         with session(reviewer):
             past='Read-only archived pickup.childcare'
-            sql("SELECT webos_teams.take_document('childcare',%s,%s,%s,%s)",(team,project,past,uuid4()))
-            accepted_copy=latest(past)
+            accepted_copy=take(project,past)
             check('A current read grant can open an exact copy of revoked historical approval',
                   opened(past,accepted_copy)==revoked and decisions(past,accepted_copy)[0]['source']=='imported')
 

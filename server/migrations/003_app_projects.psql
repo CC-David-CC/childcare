@@ -1,0 +1,80 @@
+BEGIN;
+
+CREATE FUNCTION webos_childcare.list_projects(after_id uuid)
+RETURNS TABLE(id uuid,title text,revision text,digest text,size bigint)
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    SELECT * FROM webos_files.list_app_projects('childcare/1-json-1',after_id);
+$$;
+
+CREATE FUNCTION webos_childcare.open_project(project_id uuid,expected text)
+RETURNS TABLE(id uuid,title text,revision text,digest text,size bigint,body bytea)
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    SELECT * FROM webos_files.open_app_project('childcare/1-json-1',project_id,expected);
+$$;
+
+CREATE FUNCTION webos_childcare.save_project(project_id uuid,project_title text,expected text,body bytea)
+RETURNS TABLE(id uuid,title text,revision text,digest text,size bigint)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE saved record;
+BEGIN
+    SELECT * INTO STRICT saved FROM webos_files.save_app_project('childcare/1-json-1',project_id,project_title,expected,body);
+    IF saved.size>134217728 THEN
+        RAISE EXCEPTION 'The accepted project exceeds 128 MiB' USING ERRCODE='22023';
+    END IF;
+    RETURN QUERY SELECT saved.id,saved.title,saved.revision,saved.digest,saved.size;
+END;
+$$;
+
+-- Callers resolve the current revision using their signed Files or catalog authority.
+CREATE FUNCTION webos_childcare.pickup_history(who text,register_id uuid,current_edition bigint,attendance_day date)
+RETURNS jsonb LANGUAGE sql SET search_path=pg_catalog SET jit=off AS $$
+    WITH picked AS MATERIALIZED (
+        SELECT p.* FROM webos_childcare.pickup_decision p
+        WHERE (p.subject,p.item,p.day)=(who,register_id,attendance_day) AND p.revision<=current_edition
+    ), editions AS MATERIALIZED (
+        SELECT x.revision,webos_childcare.read_fields(who,register_id,x.revision) AS doc
+        FROM (SELECT DISTINCT revision FROM picked) x
+    )
+    SELECT coalesce(jsonb_agg(jsonb_build_object('day',p.day,'center',coalesce(s.profile->>'name','Default register'),
+        'child',webos_childcare.guardian_name(k),'pickup',e.display_name,'recordedBy',coalesce(a.username,r.actor),
+        'actor',r.actor,'revision',p.item::text||'.'||p.revision,'source',p.source)
+        ORDER BY s.profile->>'name',webos_childcare.guardian_name(k),p.revision,p.decision),'[]')
+    FROM picked p JOIN editions old USING(revision)
+    JOIN webos_files.revision r ON (r.subject,r.id,r.ordinal)=(p.subject,p.item,p.revision)
+    LEFT JOIN webos_identity.account a ON a.subject=r.actor
+    JOIN LATERAL webos_childcare.centers(old.doc) s ON s.center=p.center
+    JOIN LATERAL webos_childcare.checkout_events(old.doc) e ON (e.center,e.day,e.student,e.decision)=(p.center,p.day,p.student,p.decision)
+    JOIN LATERAL jsonb_array_elements(s.book#>'{collections,students}') k ON k->>'id'=p.student;
+$$;
+
+CREATE OR REPLACE FUNCTION webos_childcare.pickup_status(names text[],expected text,attendance_day date) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET jit=off AS $$
+DECLARE who text:=webos_teams.document_actor('childcare','read'); f record;
+BEGIN
+    SELECT * INTO f FROM webos_files.file_info(names);
+    IF f.id IS NULL OR f.id::text||'.'||f.ordinal IS DISTINCT FROM expected OR NOT EXISTS(
+        SELECT FROM webos_files.revision r WHERE (r.subject,r.id,r.ordinal,r.codec)=(who,f.id,f.ordinal,'childcare/1-json-1'))
+    THEN RAISE EXCEPTION 'Reopen the accepted Childcare register' USING ERRCODE='WF409'; END IF;
+    RETURN webos_childcare.pickup_history(who,f.id,f.ordinal,attendance_day);
+END;
+$$;
+
+CREATE FUNCTION webos_childcare.project_pickup_status(project_id uuid,expected text,attendance_day date) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET jit=off AS $$
+DECLARE who text:=webos_files.require_app_project('childcare/1-json-1','read'); edition bigint;
+BEGIN
+    SELECT p.ordinal INTO edition FROM webos_files.current_app_project p
+    WHERE (p.subject,p.id,p.codec)=(who,project_id,'childcare/1-json-1');
+    IF NOT FOUND THEN RAISE EXCEPTION 'Project unavailable' USING ERRCODE='WF404'; END IF;
+    IF project_id::text||'.'||edition IS DISTINCT FROM expected
+    THEN RAISE EXCEPTION 'Reopen the accepted Childcare register' USING ERRCODE='WF409'; END IF;
+    RETURN webos_childcare.pickup_history(who,project_id,edition,attendance_day);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION webos_childcare.list_projects(uuid),webos_childcare.open_project(uuid,text),
+    webos_childcare.save_project(uuid,text,text,bytea),webos_childcare.pickup_history(text,uuid,bigint,date),
+    webos_childcare.project_pickup_status(uuid,text,date) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION webos_childcare.list_projects(uuid),webos_childcare.open_project(uuid,text),
+    webos_childcare.save_project(uuid,text,text,bytea),webos_childcare.project_pickup_status(uuid,text,date) TO :"files_role";
+COMMIT;

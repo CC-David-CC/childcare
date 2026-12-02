@@ -1,5 +1,7 @@
-import {mountBinaryStudio} from './binary-studio.mjs';
+import {createAppProjectStore, mountBinaryStudio} from './binary-studio.mjs';
 import manifest from './app.json' with {type:'json'};
+
+const projectStore = createAppProjectStore({resource:manifest.id, name:manifest.name, maxBytes:128*1024*1024});
 
 function installPickupHistory(view, context, signal) {
   const open = document.createElement('button');
@@ -28,15 +30,16 @@ function installPickupHistory(view, context, signal) {
     show.onclick = async () => {
       const opened = view.inspect();
       list.replaceChildren();
-      if (opened.dirty || !opened.path || !opened.acceptedRevision || !day.value) {
+      if (opened.dirty || !(opened.project || opened.path) || !opened.acceptedRevision || !day.value) {
         status.textContent = 'Open a saved register and choose an attendance day.';
         return;
       }
       show.disabled = day.disabled = true;
       status.textContent = 'Loading accepted decisions';
       try {
+        const selector = opened.project ? {project:opened.project} : {path:opened.path};
         const {decisions} = await context.files.request('pickup-status', {resource:manifest.id,
-          path:opened.path, revision:opened.acceptedRevision, day:day.value});
+          ...selector, revision:opened.acceptedRevision, day:day.value});
         if (!dialog.open) return;
         for (const row of decisions) {
           const item = document.createElement('li');
@@ -69,7 +72,7 @@ function installPickupHistory(view, context, signal) {
 export function mount(host) {
   const view = mountBinaryStudio(host, {
     name:manifest.name, extension:manifest.extension, openExtensions:[manifest.extension],
-    browserSession:true, scopedStorage:true,
+    browserSession:true, scopedStorage:true, projectStore,
   });
   if (host.session().public.kind !== 'registered') return view;
   const controller = new AbortController();
@@ -78,9 +81,9 @@ export function mount(host) {
   view.ready.then(async () => {
     const context = await host.storage.workspaceFileContext();
     if (!context.valid() || controller.signal.aborted) return;
+    installPickupHistory(view, context, controller.signal);
     const { installTeamProjects } = await import('./team-projects.mjs');
     await installTeamProjects(view, context, controller.signal, manifest);
-    if (!controller.signal.aborted) installPickupHistory(view, context, controller.signal);
   }).catch(error => {
     if (!controller.signal.aborted && ![403, 404].includes(error.status)) console.warn('Childcare team controls unavailable.', error.message);
   });
