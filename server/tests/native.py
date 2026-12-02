@@ -11,13 +11,26 @@ from uuid import uuid4
 import psycopg
 
 
-def replay(database, starter, reference, *, catalog=False):
-    if not database.startswith('webos_qa_childcare'):
+def replay(database, starter, reference, *, catalog=False, retirement=False, migration=None):
+    if retirement:
+        expected_database, expected_count = (
+            ('webos_qa_retired_asset_package01', 225) if migration else ('webos_qa_retired_childcare_package01', 226)
+        )
+        if database != expected_database:
+            raise ValueError('Use the isolated Childcare retirement restore')
+    elif not database.startswith('webos_qa_childcare'):
         raise ValueError('Use an isolated Childcare database')
     checks=[]
     with psycopg.connect(dbname=database) as db:
         sql=db.execute
         sql("SET LOCAL statement_timeout='65s'")
+        if retirement:
+            assert sql('SELECT count(*) FROM webos_release.migration').fetchone() == (expected_count,)
+            if migration:
+                sql('SET LOCAL ROLE webos_live_migrator')
+                sql(migration)
+                sql('RESET ROLE')
+            sql("DELETE FROM webos_files.released_app WHERE app='childcare'")
         epochs=sql('SELECT t.epoch::text,a.epoch::text FROM webos_files.tree_authority t '
                    'CROSS JOIN webos_files.admission_authority a').fetchone()
 
@@ -41,7 +54,7 @@ def replay(database, starter, reference, *, catalog=False):
             return subject,sid,x,y,*epochs
 
         @contextmanager
-        def session(identity):
+        def session(identity, ready=True):
             nonlocal current_subject
             current_subject=identity[0]
             with db.transaction():
@@ -49,7 +62,7 @@ def replay(database, starter, reference, *, catalog=False):
                 assert sql('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user').fetchone()==(False,False)
                 for key,value in zip(('subject','session','key_x','key_y','tree_epoch','admission_epoch'),identity,strict=True):
                     sql('SELECT set_config(%s,%s,true)',('webos_files.'+key,value))
-                if sql('SELECT webos_files.open_home()').fetchone()==('pending',):
+                if ready and sql('SELECT webos_files.open_home()').fetchone()==('pending',):
                     sql("SELECT webos_files.finish_tree_home(ARRAY['Documents'])")
                 yield
                 sql('RESET ROLE')
@@ -280,5 +293,113 @@ def replay(database, starter, reference, *, catalog=False):
         check('Administrative revisions store no serialized register copies',sql(
             "SELECT count(*) FROM webos_files.revision r JOIN webos_files.content c USING(digest) WHERE r.subject=%s AND r.codec='childcare/1-json-1'",
             (manager[0],)).fetchone()==(0,))
+        if retirement:
+            def one(query, *params):
+                return sql(query,params).fetchone()[0]
+
+            def purge():
+                with db.transaction():
+                    sql('SET LOCAL ROLE webos_live_renewal')
+                    assert sql('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user').fetchone()==(False,False)
+                    result=one('SELECT webos_credit.purge_retired_files(%s)',manager[0])
+                    sql('RESET ROLE')
+                    return result
+
+            def revisions(row):
+                return [entry[0] for entry in sql('SELECT ordinal FROM webos_files.revision '
+                    'WHERE (subject,id)=(%s,%s) ORDER BY ordinal',(manager[0],row[0]))]
+
+            # The negative preview checks above ran with the release temporarily
+            # removed. Exercise cleanup and archive access under the live policy.
+            sql("INSERT INTO webos_files.released_app VALUES('childcare')")
+            for account_fixture in (manager, worker, reviewer, outsider):
+                sql("DELETE FROM webos_files.app_preview WHERE app='childcare' AND subject=%s",(account_fixture[0],))
+            private=deepcopy(revoked)
+            private['center']['name']='Private register notes'
+            extra_data=('Private Childcare draft '+uuid4().hex).encode()
+            extra_id=uuid4().hex[:17]
+            extra=dict(slip,id=extra_id,name='Private draft.txt',size=len(extra_data),
+                       path=f"students/{student['id']}/{extra_id}-Private draft.txt")
+            private['collections']['students'][0]['documents'].append(extra)
+            private['files'][extra['path']]=base64.b64encode(extra_data).decode()
+            final=deepcopy(revoked)
+            final['center']['name']='Willow front desk'
+            closed_name='Closed private register.childcare'
+            portable_name='After revocation export.childcare'
+            with session(manager):
+                fifth=save(path,private,new)
+                private['center']['name']='Revised private register notes'
+                sixth=save(path,private,fifth)
+                seventh=save(path,final,sixth)
+                imported_final=save(portable_name,final,portable)
+                imported_proof=decisions(portable_name,imported_final)
+                closed_base=save(closed_name,draft)
+                closed=save(closed_name,report,closed_base)
+                closed_proof=decisions(closed_name,closed)
+                closed_final=save(closed_name,revoked,closed)
+                assert closed_final[1]==3 and closed_proof[0]['source']=='recorded'
+                reject('Files cannot run the private register deleter','42501',lambda:one(
+                    'SELECT webos_childcare.purge_private_project(%s,%s)',manager[0],closed[0]))
+            reject('Renewal cannot purge the active manager’s registers','42501',purge)
+
+            # Synthetic addressed reference and closure keep the fixture focused
+            # on how cleanup handles both imported and recorded pickup history.
+            one('SELECT webos_exchange.reference(%s,%s,%s)',manager[0],*imported_final[:2])
+            listing='app_project' if catalog else 'location'
+            sql(f'DELETE FROM webos_files.{listing} WHERE (subject,id)=(%s,%s)',(manager[0],closed[0]))
+            assert not one('SELECT EXISTS (SELECT FROM webos_teams.project WHERE (owner_subject,item)=(%s,%s))',
+                           manager[0],closed[0])
+            charge=str(uuid4())
+            one('SELECT webos_credit.finish_signup(%s)',manager[0])
+            one("SELECT webos_ledger.reserve_charge(%s,%s,9801,'Synthetic prior charge')",charge,manager[0])
+            one("SELECT webos_ledger.finish_charge(%s,%s,'posted')",charge,manager[0])
+            due=one('UPDATE webos_credit.account_lifetime SET paid_through='
+                    'floor(extract(epoch FROM clock_timestamp()))-60 WHERE subject=%s RETURNING paid_through',manager[0])
+            with db.transaction():
+                sql('SET LOCAL ROLE webos_live_renewal')
+                assert one('SELECT webos_credit.process_due(%s,%s)',manager[0],due)=='retiring'
+                assert one('SELECT webos_credit.process_due(%s,%s)',manager[0],due)=='skipped'
+                sql('RESET ROLE')
+            swept=purge()
+            assert (swept['removed'],swept['content'],swept['preserved'],swept['deferred'])==(2,1,3,0),swept
+            sql('SET CONSTRAINTS ALL IMMEDIATE')
+            sql('SET CONSTRAINTS ALL DEFERRED')
+            check('Private imported and regional registers are removed with their normalized facts',
+                  revisions(original)==[] and revisions(region)==[] and not one(
+                      'SELECT EXISTS (SELECT FROM webos_childcare.field_fact WHERE subject=%s AND item IN (%s,%s))',
+                      manager[0],original[0],region[0]))
+            check('Archived register retains only the signed, referenced and archived editions',
+                  revisions(seventh)==[base[1],done[1],new[1],seventh[1]])
+            check('Receipt survives closure of the private listing without a team binding',revisions(closed)==[closed[1]])
+            check('The addressed copy keeps the original imported pickup decision as well as the addressed edition',
+                  revisions(portable)==[portable[1],imported_final[1]])
+            for row in (base,done,new,seventh,closed,portable,imported_final):
+                binary=one('SELECT webos_files.revision_bytes(%s,%s,%s)',manager[0],*row[:2])
+                assert (sha256(binary).hexdigest(),len(binary))==row[2:4],row
+            checks.append('Each retained register reconstructs its exact accepted digest and length')
+            for row, expected_proof in ((done,proof),(seventh,proof),(closed,closed_proof),(imported_final,imported_proof)):
+                assert one('SELECT webos_childcare.pickup_history(%s,%s,%s,%s::date)',
+                           manager[0],*row[:2],'2026-12-09')==expected_proof
+            checks.append('Historical pickup proofs retain the original name, actor and decision edition')
+            original_data=base64.b64decode(reference['files'][slip['path']])
+            check('Unused attachment bytes are collected and the original signed pickup slip remains',
+                  not one('SELECT EXISTS (SELECT FROM webos_files.content WHERE digest=%s)',sha256(extra_data).hexdigest())
+                  and one('SELECT bytes FROM webos_files.content WHERE digest=%s',sha256(original_data).hexdigest())==original_data)
+            check('Repeated cleanup preserves the same evidence without deleting anything else',
+                  purge()==dict(removed=0,directories=0,content=0,preserved=swept['preserved'],deferred=0))
+            with session(manager,ready=False):
+                reject('The retired manager cannot reopen with the prior session','42501',
+                       lambda:one('SELECT webos_files.open_home()'))
+            with session(reviewer):
+                recovered='Shared register after retirement.childcare'
+                recovery=take(project,recovered)
+                check('A current grantee reopens the archived checksum and original pickup document',
+                      recovery[2]==seventh[2] and opened(recovered,recovery)==final
+                      and decisions(recovered,recovery)[0]['source']=='imported' and opened(past,accepted_copy)==revoked)
+            for ungranted in (worker,outsider):
+                with session(ungranted):
+                    reject('A former worker or unrelated account cannot take the archive','42501',
+                           lambda:take(project,'Unauthorized recovery.childcare'))
+            sql('SET CONSTRAINTS ALL IMMEDIATE')
         db.rollback()
     return {'count':len(checks),'checks':checks}

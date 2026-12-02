@@ -14,6 +14,8 @@ A pickup decision is keyed by register, center and decision ID. The database val
 
 Catalog and named Files revisions use the same Childcare codec and pickup rules. The current owner and accepted revision are checked before displaying pickup history. **Team projects** applies the existing manager, member and grant checks, and a worker saves a personal copy before submitting a change against the shared base revision. The accepted contribution records the worker’s signed identity. A stale draft stays open for a separate save. Catalog **Download** generates the portable backup on request.
 
+After account retirement, Childcare preserves the accepted editions that support recorded pickups, addressed records and authorized team recovery. It removes private drafts and releases attachments whose bytes have no remaining references. The remaining temporal facts reconstruct the original accepted checksums, pickup actors and document bytes. Current team grants still control recovery.
+
 ## Physical phone replay
 
 1. Sign in as the designated manager and open **Office → Childcare**. Create a practice register and add a synthetic child, a fixture document and an approved pickup. Check the child in and save.
