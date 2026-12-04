@@ -1,6 +1,6 @@
 # Childcare for WebOS
 
-Keep enrolment, attendance, room, staff, activity, and tuition records in one register. Open **Office → Childcare**, add a child, and record attendance for the day.
+Keep enrolment, attendance, room, staff, activity, and tuition records in one register. Open **Management → Client Services → Childcare**, add a child, and record attendance for the day.
 
 Signed-in users save and reopen registers from Childcare. PostgreSQL records each accepted edition. **Download** generates an editable `.childcare` backup with the original documents and photos. Existing `.childcare` projects open from **My files**. Anon registers stay in temporary Files for the guest session.
 

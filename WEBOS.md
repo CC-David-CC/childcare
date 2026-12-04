@@ -18,7 +18,7 @@ After account retirement, Childcare preserves the accepted editions that support
 
 ## Physical phone replay
 
-1. Sign in as the designated manager and open **Office → Childcare**. Create a practice register and add a synthetic child, a fixture document and an approved pickup. Check the child in and save.
+1. Sign in as the designated manager and open **Management → Client Services → Childcare**. Create a practice register and add a synthetic child, a fixture document and an approved pickup. Check the child in and save.
 2. Share the saved register with the designated front-desk worker. In the worker session, take a personal working copy, try the unauthorized pickup, then record and submit the approved pickup from the saved copy.
 3. Sign in again as the manager. Use **Open** in Childcare to check the accepted register, **Pickup decisions** to verify the authenticated worker and revision, and **Download** for the editable backup.
 4. In a guest tab add a synthetic child and save to temporary Files. Reopen it and verify a fresh guest session cannot see it.
