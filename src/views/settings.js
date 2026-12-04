@@ -14,7 +14,6 @@ import { downloadText } from '../core/csv.js';
 import { personName } from '../core/format.js';
 import { sha256Hex } from './kiosk.js';
 
-const REPO_URL = 'https://github.com/CC-David-CC/childcare';
 
 const SECTIONS = [
   { id: 'school', label: 'School', icon: 'school', manager: true },
@@ -203,7 +202,6 @@ const SECTION_VIEWS = {
         'div.stack',
         h('p', 'Childcare is free and open-source childcare center management, part of the Everything project. Save your register in WebOS My files.'),
         h('div.notice.warning', icon('warning'), h('span', 'This app is in early development. Features may change and data could be lost, so keep backups and do not rely on it for real records yet.')),
-        h('div.row', h('a.btn', { href: REPO_URL, target: '_blank', rel: 'noopener noreferrer' }, icon('github', 16), 'Source code on GitHub')),
       ),
     });
   },

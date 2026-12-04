@@ -18,7 +18,6 @@ import { unreadCount } from '../core/messages.js';
 import { allAccounts } from '../core/billing.js';
 import { personName } from '../core/format.js';
 
-const REPO_URL = 'https://github.com/CC-David-CC/childcare';
 const RAIL_KEY = 'childcare.rail';
 
 const STAFF_NAV = [
@@ -131,11 +130,6 @@ export function buildShell({ centerTools } = {}) {
     nav,
     h(
       'div.rail-foot',
-      h(
-        'a.icon-btn',
-        { href: REPO_URL, target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Source code on GitHub (opens in a new tab)', title: 'Source code on GitHub' },
-        icon('github', 18),
-      ),
       railToggle,
     ),
   );
@@ -331,16 +325,6 @@ function openMoreSheet() {
           'ul.list',
           [...more, { id: 'settings', label: 'Settings', icon: 'settings', href: '#/settings' }].map((n) =>
             h('li', h('a.list-item', { href: n.href, onClick: () => close() }, icon(n.icon, 20), h('span.title', n.label))),
-          ),
-          h(
-            'li',
-            h(
-              'a.list-item',
-              { href: REPO_URL, target: '_blank', rel: 'noopener noreferrer' },
-              icon('github', 20),
-              h('span.title.grow', 'Source code on GitHub'),
-              icon('external', 16),
-            ),
           ),
         ),
       ),
