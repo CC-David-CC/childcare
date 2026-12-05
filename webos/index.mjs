@@ -3,6 +3,8 @@ import manifest from './app.json' with {type:'json'};
 
 const projectStore = createAppProjectStore({resource:manifest.id, name:manifest.name, maxBytes:128*1024*1024});
 
+const pickupLabels = {completed:'Completed pickup', missed:'Missed pickup', refused:'Refused pickup'};
+
 function installPickupHistory(view, context, signal) {
   const open = document.createElement('button');
   open.type = 'button';
@@ -24,12 +26,40 @@ function installPickupHistory(view, context, signal) {
     const status = document.createElement('p');
     status.setAttribute('role', 'status');
     const list = document.createElement('ul');
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.textContent = 'Download decisions';
+    download.disabled = true;
+    let report;
+    function clearReport() {
+      report = null;
+      download.disabled = true;
+      list.replaceChildren();
+    }
+    day.oninput = () => { clearReport(); status.textContent = ''; };
+    download.onclick = () => {
+      const opened = view.inspect();
+      if (!report || opened.dirty || report.registerRevision !== opened.acceptedRevision) {
+        clearReport();
+        status.textContent = 'Review the accepted decisions again to download them.';
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)+'\n'], {type:'application/json'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `pickup-decisions-${report.day}.json`;
+      link.hidden = true;
+      dialog.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    };
     const show = document.createElement('button');
     show.type = 'button';
     show.textContent = 'Show accepted decisions';
     show.onclick = async () => {
       const opened = view.inspect();
-      list.replaceChildren();
+      clearReport();
       if (opened.dirty || !(opened.project || opened.path) || !opened.acceptedRevision || !day.value) {
         status.textContent = 'Open a saved register and choose an attendance day.';
         return;
@@ -44,9 +74,14 @@ function installPickupHistory(view, context, signal) {
         for (const row of decisions) {
           const item = document.createElement('li');
           const actor = row.source === 'recorded' ? 'Recorded by ' : 'Imported by ';
-          item.textContent = [row.center, row.child, 'Pickup by '+row.pickup, actor+row.recordedBy, 'Revision '+row.revision].join(' · ');
+          const outcome = pickupLabels[row.outcome ?? 'completed'];
+          item.textContent = [row.center, row.child, row.at, outcome, row.pickup && 'Pickup by '+row.pickup,
+            row.reason, actor+row.recordedBy, 'Revision '+row.revision].filter(Boolean).join(' · ');
           list.append(item);
         }
+        report = {format:'childcare-pickup-decisions', version:1, day:day.value,
+          registerRevision:opened.acceptedRevision, decisions};
+        download.disabled = !decisions.length;
         status.textContent = decisions.length ? decisions.length+' accepted pickup decisions' : 'No accepted pickup decisions on that day.';
       } catch (error) {
         if (dialog.open) status.textContent = error.status === 409 ? 'Reopen the current register to review its decisions.' : error.message;
@@ -63,7 +98,7 @@ function installPickupHistory(view, context, signal) {
       if (!signal.aborted) open.focus();
     };
     signal.addEventListener('abort', abort, {once:true});
-    dialog.append(title, label, ' ', show, status, list, close);
+    dialog.append(title, label, ' ', show, status, list, download, ' ', close);
     view.element.append(dialog);
     dialog.showModal();
   };

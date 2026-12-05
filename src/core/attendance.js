@@ -5,6 +5,7 @@
  *
  *   { id: 's-<studentId>', kind: 'student', studentId, roomId,
  *     events: [{ type: 'in' | 'out' | 'move', at: 'HH:MM', roomId, by, person, note }],
+ *     pickupExceptions?: [{ id, at, outcome: 'missed' | 'refused', reason }],
  *     absent: { reason, note, by, at } | null }
  *   { id: 't-<staffId>', kind: 'staff', staffId, roomId, events: [...] }
  *
@@ -20,6 +21,7 @@ import { pickupPeople } from './people.js';
 export const attendanceName = (day) => partition('attendance', day);
 export const studentRecordId = (studentId) => `s-${studentId}`;
 export const staffRecordId = (staffId) => `t-${staffId}`;
+export const pickupExceptionLabels = { missed: 'Missed pickup', refused: 'Refused pickup' };
 
 export function nowHHMM(d = new Date()) {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -99,6 +101,9 @@ function approvedPickup(store, studentId, record, at, guardianId) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(at) || record.events.some(event => at < event.at)) {
     throw new Error('Enter a checkout time at or after the last attendance event.');
   }
+  if (record.pickupExceptions?.some(event => at < event.at)) {
+    throw new Error('Enter a checkout time at or after the recorded pickup attempt.');
+  }
   return { person: personName(guardian), pickupGuardianId: guardian.id, pickupId: newId() };
 }
 
@@ -135,6 +140,21 @@ export function recordMissedCheckout(store, day, studentId, {
   return store.put(name, next);
 }
 
+export function recordPickupException(store, day, studentId, { at, outcome, reason }) {
+  const name = attendanceName(day);
+  const record = store.get(name, studentRecordId(studentId));
+  if (statusOf(record) !== 'in') throw new Error('Open a checked-in child’s attendance record.');
+  if (!Object.hasOwn(pickupExceptionLabels, outcome)) throw new Error('Choose the pickup outcome.');
+  if (typeof at !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) throw new Error('Enter the pickup time.');
+  if (at < lastPresence(record).at) throw new Error('The pickup time cannot be before check-in.');
+  const explanation = typeof reason === 'string' ? reason.trim() : '';
+  if (!explanation || explanation.length > 500) throw new Error('Enter a reason of up to 500 characters.');
+
+  const next = structuredClone(record);
+  (next.pickupExceptions ??= []).push({ id: newId(), at, outcome, reason: explanation });
+  return store.put(name, next);
+}
+
 export function moveRoom(store, day, studentId, roomId, { at = nowHHMM(), by = '' } = {}) {
   return upsert(store, day, studentRecordId(studentId), { kind: 'student', studentId }, (r) => {
     r.roomId = roomId;
@@ -161,7 +181,7 @@ export function removeEvent(store, day, recordId, index) {
   if (!cur) return null;
   const next = structuredClone(cur);
   next.events.splice(index, 1);
-  if (!next.events.length && !next.absent) {
+  if (!next.events.length && !next.absent && !next.pickupExceptions?.length) {
     store.remove(name, recordId);
     return null;
   }

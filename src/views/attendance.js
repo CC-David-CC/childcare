@@ -11,7 +11,7 @@ import { toast } from '../ui/toast.js';
 import { setQuery } from '../ui/router.js';
 import { app, myName, isManager } from '../app.js';
 import { personName, pluralize, matches, formatHours } from '../core/format.js';
-import { attendanceName, indexDay, statusOf, currentRoom, firstIn, lastOut, minutesPresent, checkIn, checkOut, recordMissedCheckout, moveRoom, markAbsent, clearAbsent, removeEvent, updateEvent, staffClockIn, staffClockOut, staffMoveRoom, studentRecordId, staffRecordId } from '../core/attendance.js';
+import { attendanceName, indexDay, statusOf, currentRoom, firstIn, lastOut, minutesPresent, checkIn, checkOut, recordMissedCheckout, recordPickupException, pickupExceptionLabels, moveRoom, markAbsent, clearAbsent, removeEvent, updateEvent, staffClockIn, staffClockOut, staffMoveRoom, studentRecordId, staffRecordId } from '../core/attendance.js';
 import { sortByName, sortRooms, pickupPeople, hasAllergy } from '../core/people.js';
 import { formatTime } from '../core/dates.js';
 import { childAvatar, staffAvatar, dayNav, attendancePill, roomDot } from './common.js';
@@ -77,12 +77,16 @@ export function openCheckout(s, attendanceDay, onUndo) {
     title: historical ? `Record missed checkout for ${personName(s)}` : `Check out ${personName(s)}`,
     size: 'narrow',
     initialFocus: people.length ? '.pickup-option' : null,
-    body: h(
+    body: ({ close }) => h(
       'div.stack',
       people.length ? h('div.field', h('span.field-label', 'Picked up by'), list) : h('p.notice.warning', icon('warning', 16), h('span', 'No approved pickups on file for this child.')),
       field(people.length ? 'Someone else' : 'Picked up by', other, { hint: requireApproved ? 'Only an approved pickup can check out this child.' : people.length ? 'Check their ID: they are not on the approved list.' : 'Add approved pickups on the child\'s Family tab.' }),
       field(historical ? 'Actual checkout time' : 'Time', time),
       historical ? field('Correction reason', reason) : null,
+      requireApproved ? h('button.btn', {
+        type: 'button',
+        onClick: () => openPickupException(s, attendanceDay, close),
+      }, 'Record missed or refused pickup') : null,
       error,
     ),
     footer: ({ close }) => [
@@ -114,6 +118,37 @@ export function openCheckout(s, attendanceDay, onUndo) {
         historical ? 'Save checkout correction' : 'Check out',
       ),
     ],
+  });
+}
+
+function openPickupException(student, day, onSave) {
+  const outcome = select({ options: [
+    { value: '', label: 'Choose an outcome' },
+    ...Object.entries(pickupExceptionLabels).map(([value, label]) => ({ value, label })),
+  ] });
+  const time = textInput({ type: 'time', value: day < app.today() ? '' : app.nowHHMM() });
+  const reason = textarea({ rows: 2, maxLength: 500 });
+  const error = h('p.notice.warning', { role: 'alert', hidden: true });
+  openDialog({
+    title: `Record pickup outcome for ${personName(student)}`,
+    size: 'narrow',
+    body: h('div.stack',
+      h('p.subtle', 'The child stays checked in.'),
+      field('Outcome', outcome), field('Time', time), field('Reason', reason), error),
+    footer: ({ close }) => [
+      h('button.btn', { type: 'button', onClick: () => close() }, 'Cancel'),
+      h('button.btn.primary', { type: 'button', onClick: () => {
+        try {
+          recordPickupException(app.store, day, student.id, { at: time.value, outcome: outcome.value, reason: reason.value });
+          toast(`${pickupExceptionLabels[outcome.value]} recorded for ${personName(student)}`);
+          close('saved');
+        } catch (failure) {
+          error.textContent = failure.message;
+          error.hidden = false;
+        }
+      } }, 'Save pickup outcome'),
+    ],
+    onClose: (result) => { if (result === 'saved') onSave(); },
   });
 }
 
@@ -315,7 +350,7 @@ export function render(ctx) {
       if (i < 0) return;
       if (!prior || i !== events.length - 1) return removeEvent(store, d, rec.id, i);
       const next = { ...structuredClone(cur), events: events.slice(0, i), absent: cur.absent || prior.absent || null, roomId: prior.roomId };
-      if (!next.events.length && !next.absent) return store.remove(name, rec.id);
+      if (!next.events.length && !next.absent && !next.pickupExceptions?.length) return store.remove(name, rec.id);
       store.put(name, next);
     };
   }
@@ -433,6 +468,11 @@ export function render(ctx) {
             ),
           );
         }),
+        ...(rec.pickupExceptions || []).map((entry) => h('div.event-row',
+          h('span.event-type', pickupExceptionLabels[entry.outcome]),
+          h('time', { dateTime: entry.at }, formatTime(entry.at)),
+          h('span.subtle.small.grow', entry.reason),
+        )),
       );
     const wrap = h('div.event-list');
     const api = openDialog({ title: `Times for ${name}`, size: 'narrow', body: wrap, footer: ({ close }) => h('button.btn.primary', { type: 'button', onClick: () => close() }, 'Done') });

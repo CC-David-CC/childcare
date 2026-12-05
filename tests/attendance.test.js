@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createStore } from '../src/core/store.js';
 import { createMemoryBackend } from '../src/core/backend.js';
-import { attendanceName, checkIn, checkOut, recordMissedCheckout, moveRoom, markAbsent, statusOf, currentRoom, minutesPresent, roomRatios, removeEvent, updateEvent, staffClockIn, daySummary, indexDay } from '../src/core/attendance.js';
+import { attendanceName, checkIn, checkOut, recordMissedCheckout, recordPickupException, moveRoom, markAbsent, statusOf, currentRoom, minutesPresent, roomRatios, removeEvent, updateEvent, staffClockIn, daySummary, indexDay } from '../src/core/attendance.js';
 
 const DAY = '2026-10-12';
 async function store() {
@@ -12,6 +12,28 @@ async function store() {
 const rec = (s, id) => s.get(attendanceName(DAY), `s-${id}`);
 
 describe('attendance', () => {
+  it('keeps the child checked in after missed and refused pickups', async () => {
+    const s = await store();
+    const missed = { outcome: 'missed', at: '14:00', reason: 'Pickup contact did not arrive' };
+    const refused = { outcome: 'refused', at: '15:00', reason: 'Contact lacked approval' };
+    expect(() => recordPickupException(s, DAY, 'k1', missed)).toThrow(/checked-in/);
+    checkIn(s, DAY, 'k1', { roomId: 'r1', at: '08:00' });
+    expect(() => recordPickupException(s, DAY, 'k1', { ...missed, at: '07:59' })).toThrow(/before check-in/);
+    expect(() => recordPickupException(s, DAY, 'k1', { ...refused, outcome: 'completed' })).toThrow(/outcome/);
+    recordPickupException(s, DAY, 'k1', missed);
+    recordPickupException(s, DAY, 'k1', refused);
+    expect(statusOf(rec(s, 'k1'))).toBe('in');
+    expect(currentRoom(rec(s, 'k1'))).toBe('r1');
+    expect(rec(s, 'k1').events.map((event) => event.type)).toEqual(['in']);
+    checkOut(s, DAY, 'k1', { at: '16:00', person: 'Approved guardian' });
+    const visit = rec(s, 'k1');
+    expect(statusOf(visit)).toBe('out');
+    expect(minutesPresent(visit)).toBe(480);
+    expect(visit.pickupExceptions).toMatchObject([missed, refused]);
+    expect(visit.pickupExceptions[0].id).not.toBe(visit.pickupExceptions[1].id);
+    expect(() => recordPickupException(s, DAY, 'k1', refused)).toThrow(/checked-in/);
+  });
+
   it('closes a missed checkout with its actual time, pickup, and correction provenance', async () => {
     const s = await store();
     checkIn(s, DAY, 'k1', { roomId: 'r1', at: '08:00', person: 'Drop-off fixture' });
