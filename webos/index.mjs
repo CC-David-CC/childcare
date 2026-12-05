@@ -126,6 +126,8 @@ export function mount(host) {
     const context = await host.storage.workspaceFileContext();
     if (!context.valid() || controller.signal.aborted) return;
     installPickupHistory(view, context, controller.signal);
+    const {installCommunityPrograms} = await import('./community-programs.mjs');
+    installCommunityPrograms(view,context,controller.signal,host,'care');
     const { installTeamProjects } = await import('./team-projects.mjs');
     await installTeamProjects(view, context, controller.signal, manifest);
   }).catch(error => {
