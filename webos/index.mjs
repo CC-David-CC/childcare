@@ -4,6 +4,13 @@ import manifest from './app.json' with {type:'json'};
 const projectStore = createAppProjectStore({resource:manifest.id, name:manifest.name, maxBytes:128*1024*1024});
 
 const pickupLabels = {completed:'Completed pickup', missed:'Missed pickup', refused:'Refused pickup'};
+const pickupColumns = ['day','center','child','at','outcome','pickup','reason','recordedBy','actor','revision','source'];
+
+function csvCell(value) {
+  let text = String(value ?? '');
+  if (/^(?:[\t\r\n]|\s*[=+\-@＝＋－＠])/.test(text)) text = "'"+text;
+  return '"'+text.replaceAll('"','""')+'"';
+}
 
 function installPickupHistory(view, context, signal) {
   const open = document.createElement('button');
@@ -44,10 +51,13 @@ function installPickupHistory(view, context, signal) {
         status.textContent = 'Review the accepted decisions again to download them.';
         return;
       }
-      const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)+'\n'], {type:'application/json'}));
+      const rows = [['registerRevision', ...pickupColumns],
+        ...report.decisions.map(row => [report.registerRevision, ...pickupColumns.map(column => row[column])])];
+      const csv = rows.map(row => row.map(csvCell).join(',')).join('\r\n')+'\r\n';
+      const url = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}));
       const link = document.createElement('a');
       link.href = url;
-      link.download = `pickup-decisions-${report.day}.json`;
+      link.download = `pickup-decisions-${report.day}.csv`;
       link.hidden = true;
       dialog.append(link);
       link.click();
@@ -79,8 +89,7 @@ function installPickupHistory(view, context, signal) {
             row.reason, actor+row.recordedBy, 'Revision '+row.revision].filter(Boolean).join(' · ');
           list.append(item);
         }
-        report = {format:'childcare-pickup-decisions', version:1, day:day.value,
-          registerRevision:opened.acceptedRevision, decisions};
+        report = {day:day.value, registerRevision:opened.acceptedRevision, decisions};
         download.disabled = !decisions.length;
         status.textContent = decisions.length ? decisions.length+' accepted pickup decisions' : 'No accepted pickup decisions on that day.';
       } catch (error) {
