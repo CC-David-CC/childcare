@@ -1,5 +1,27 @@
 # Childcare on WebOS
 
+## Set up a room
+
+Use a signed-in WebOS account with access to this app.
+
+Choose **Rooms → Add a room**. On a phone, open **More** to find Rooms. Enter a name and an age range, then choose **Add room**. If the name is blank, focus returns to **Name** without an inline explanation. Your age range stays in place.
+
+Open the room card, choose **Room settings**, change **Ages** and choose **Save**. **Cancel** in the room dialog drops the unfinished change immediately. After reopening the project, check the age range on the room card. Open **Today** to see the room’s activity view.
+
+### Save and reopen the project
+
+Apply the form first. Then choose **Save** on the top project toolbar, name a new project and wait for confirmation. Use **Open** to pick it again. If WebOS cannot confirm a save, keep the editor open and retry.
+
+With this WebOS update, closing the editor warns you about unfinished changes in this form. A project save asks you to finish or cancel the form first. Cancelling the form leaves earlier applied edits marked **Unsaved changes**. The reminder can linger after cancellation. Save again to keep those earlier edits. An unfinished form exists only in the open window and can be lost on reload.
+
+### Compatibility checked on December 13, 2026
+
+This workflow passed in isolated Chromium 141 sessions on Intel UHD Graphics 620 at 390 and 1366 CSS pixels and with SwiftShader software rendering at 390, 820 and 1366. The smaller layouts used touch emulation. Some native controls measured under 44 pixels tall. Physical phones, assistive technology and live project edits remain unverified here.
+
+Each run used synthetic data and simulated project storage. Checks covered invalid input, cancellation, a failed save, retry, editing and reopening. The room was empty. No child, family, attendance, staffing or tuition record was used.
+
+The editor registered no desktop command for this task. An agent using the interface should apply the same form and wait for the project save confirmation.
+
 The silo imports src/childcare and the root MIT license from HeyPuter/everything commit 4942b165249ac1bec4109063cee242824877309e. Run npm ci, npm test -- --maxWorkers=2 --testTimeout=30000, and npm run build. Vite packages the local UI modules, icons and Lucide notices. The hosted build starts with an empty register.
 
 The .childcare backup carries an app and version identifier, school settings, the upstream collections and their attendance and activity day partitions, and document and photo bytes, including generated thumbnails. The WebOS mount in `webos/index.mjs` uses the viewer's `createAppProjectStore` for signed-in catalog projects and Files for named documents and the guest session. `webos/editor.js` calls the viewer's `mountJsonProject` and `projectAttachments` helpers. Each load checks collection and partition names, duplicate IDs and attendance references, prepares a new native store and checks file sizes before showing the register. Upstream in-memory storage retains older partitions after a view unloads them. The register supports manual check-in and checkout, rosters, activity logging, rooms, staff and tuition. Family portal accounts, invitations, sending messages, public family access and payment processing are separate service candidates.
